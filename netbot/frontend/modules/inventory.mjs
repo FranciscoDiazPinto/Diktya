@@ -110,10 +110,19 @@ export function createInventory({ document, window, Option, state, api, textNode
     }));
   }
 
+  function deviceTypeCell(type) {
+    const knownType = Object.hasOwn(TYPE_LABELS, type) ? type : 'unknown';
+    const td = cell('');
+    const icon = textNode('span', '', `device-icon device-icon--${knownType}`);
+    icon.setAttribute('aria-hidden', 'true');
+    td.append(icon, textNode('span', TYPE_LABELS[knownType]));
+    return td;
+  }
+
   function renderDevices(page) {
     const body = $('#devices-body');
     body.replaceChildren(...(page.items.length ? page.items.map((device) => row(
-      cell(device.name), cell(TYPE_LABELS[device.device_type] || device.device_type),
+      cell(device.name), deviceTypeCell(device.device_type),
       cell(device.ip_address || '–', 'mono'),
       pill(device.stale ? `${STATE_LABELS[device.state]} (desactualizado)` : STATE_LABELS[device.state], STATE_PILL[device.state]),
       cell(dateTime(device.last_online_at), 'mono'),

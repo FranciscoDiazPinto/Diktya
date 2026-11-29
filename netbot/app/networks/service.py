@@ -34,6 +34,26 @@ def create_network(payload: NetworkCreate, db: Session, actor: User) -> NetworkR
     return NetworkRead.model_validate(network)
 
 
+def register_verified_fair_network(payload: NetworkCreate, db: Session) -> None:
+    """Registra un alta verificada por el worker, dentro de su transacción."""
+    existing = select(Network.id).where(
+        Network.site == payload.site,
+        Network.external_id == payload.external_id,
+    )
+    if db.scalar(existing) is not None:
+        return
+    try:
+        with db.begin_nested():
+            network = Network(**payload.model_dump())
+            db.add(network)
+            db.flush()
+            record_event(db, "network.created", target_id=None, source="worker",
+                         details={"network_id": network.id})
+    except IntegrityError:
+        if db.scalar(existing) is None:
+            raise
+
+
 def assign_network(network_id: int, user_id: int, db: Session, actor: User) -> None:
     require_user_permission(db, actor, Permission.NETWORKS_MANAGE)
     if not db.get(Network, network_id) or not user_exists(db, user_id):

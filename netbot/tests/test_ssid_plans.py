@@ -179,6 +179,11 @@ def test_worker_claims_approval_reauthorizes_and_verifies_without_duplicate_exec
         result=await service.execute(plan.id)
         assert result.status=='completed'
         assert result.execution_results==[{'ssid':x.proposal['ssid'],'external_id':'created-by-plan','status':'verified_configuration'}]
+        catalog = client.get('/api/v1/networks', headers=x.admin)
+        assert catalog.status_code == 200
+        assert [(row['external_id'], row['ssid']) for row in catalog.json()] == [
+            ('created-by-plan', x.proposal['ssid']),
+        ]
         with pytest.raises(Conflict): await service.execute(plan.id)
     asyncio.run(run());assert writer.create.await_count==1
 

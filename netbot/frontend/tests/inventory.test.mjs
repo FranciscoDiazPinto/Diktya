@@ -42,6 +42,10 @@ test('muestra indicadores, filtros y paginación del inventario', async () => {
   await ui.controller.configureUser({ permissions: ['monitoring:read'] });
   const kpis = text(ui.$('#inventory-kpis'));
   for (const expected of ['1 / 2', '99.50 %', 'SSID activos', 'VLAN activas']) assert.ok(kpis.includes(expected), expected);
+  const [icon, label] = ui.$('#devices-body').children[0].children[1].children;
+  assert.equal(icon.className, 'device-icon device-icon--ap');
+  assert.equal(icon.attributes['aria-hidden'], 'true');
+  assert.equal(label.textContent, 'AP');
   assert.equal(ui.$('#devices-page').textContent, '1–1 de 30');
   assert.equal(ui.$('#devices-next').disabled, false);
   assert.equal(ui.$('#inventory-stale').hidden, true);

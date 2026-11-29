@@ -345,7 +345,10 @@ export function Clients({ monitoring }) {
         caption="Clientes DHCP"
         head={["Equipo", "IP", "MAC", "Interfaz", "Vencimiento", "Estado"]}
         rows={clients.map((c) => [
-          c.hostname || "Sin nombre",
+          <span>
+            <span className="device-icon device-icon--client" aria-hidden="true" />
+            {c.hostname || "Sin nombre"}
+          </span>,
           c.ip_address,
           c.mac_address,
           c.interface,

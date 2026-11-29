@@ -133,6 +133,10 @@ El worker y las consultas liberan reservas vencidas sin un trabajo activo. Desde
 
 En **Recuperar planes**, pulsa **Retomar filas pendientes**. La API `POST /api/v1/changes/ssid-plans/{plan_id}/retry` prepara una vista previa nueva para el propietario de un plan fallido o parcial, con las filas aprobadas que quedaron pendientes y su numeración original. Las filas verificadas permanecen en el plan original. El sistema vuelve a validar inventario, ámbito, AP y perfil antes de crear la propuesta. Si falta acreditar el resultado de una fila, primero hay que conciliar. Si una fila pendiente ya no se puede validar, usa la numeración del error para preparar un archivo nuevo. La propuesta necesita una nueva confirmación y el worker vuelve a comprobar sus reservas antes de escribir.
 
+### Catálogo de Mi red
+
+Al finalizar o conciliar un plan real de creación de SSID, el worker registra las filas verificadas en el catálogo local si el ámbito sigue abierto. La ficha usa el sitio y el evento del ámbito y el identificador del SSID devuelto por UniFi. Una ficha existente con ese identificador se conserva. El registro no concede asignaciones ni configura la entrega de credenciales.
+
 ### Cierre de feria
 
 En **Aprovisionamiento → Planes de SSID por ámbito**, selecciona el ámbito y abre **Revisar cierre del ámbito**. El panel muestra los planes que se cancelarán, los trabajos que deben terminar o conciliarse y las reservas que se liberarán o conservarán. La acción **Confirmar cierre del ámbito** usa la revisión mostrada. Puedes volver a consultar el ámbito después de una conciliación.

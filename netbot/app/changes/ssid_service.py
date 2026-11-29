@@ -18,6 +18,8 @@ from app.auth.service import user_exists, execution_actor
 from app.core.errors import ApplicationError, NotFound, Conflict, InvalidInput, ServiceUnavailable
 from app.core.config import Settings
 from app.monitoring.service import MonitoringService
+from app.networks.schemas import NetworkCreate
+from app.networks.service import register_verified_fair_network
 from .models import (
     WifiScope,
     WifiScopeGrant,
@@ -1261,10 +1263,32 @@ class SsidPlanService:
             break
         return self._finish_plan(plan_id,actor.id,site_id,results)
 
-    def _finish_plan(self, plan_id, actor_id, site_id, results):
+    def _register_verified_networks(self, plan, scope, results, unattributed):
+        rows = {row['proposal']['ssid']: row for row in plan.rows if row['proposal']}
+        vlan_tags = {network['id']: network['tag'] for network in scope.resources['networks']}
+        for result in results:
+            if (result['status'] != 'verified_configuration' or not result.get('external_id')
+                    or result['ssid'] in unattributed):
+                continue
+            ssid = result['ssid']
+            network_id = rows[ssid]['proposal']['network_id']
+            if network_id not in vlan_tags:
+                continue
+            register_verified_fair_network(NetworkCreate(
+                name=ssid, ssid=ssid, site=scope.site_id,
+                event_name=scope.resources['event_name'],
+                external_id=result['external_id'], vlan_tag=vlan_tags[network_id],
+            ), self.db)
+
+    def _finish_plan(self, plan_id, actor_id, site_id, results, *, unattributed=frozenset()):
         """Estado final del lote, liberación de bloqueos resueltos, auditoría y escalamiento."""
         plan=self.db.get(SsidPlan,plan_id)
         by_ssid = {result['ssid']: result['status'] for result in results}
+        if plan.source == 'unifi' and any(status == 'verified_configuration' for status in by_ssid.values()):
+            lock_fair_scope(self.db, plan.scope_id)
+            scope = self.db.get(WifiScope, plan.scope_id, populate_existing=True)
+            if scope.accepts_changes and scope.site_id == site_id:
+                self._register_verified_networks(plan, scope, results, unattributed)
         for row in plan.rows:
             reservation_id = row.get('reservation_id')
             if reservation_id is None:
@@ -1319,6 +1343,7 @@ class SsidPlanService:
         selected={p.ssid:p for p in (SsidProposal.model_validate(r['proposal']) for r in plan.rows
                                        if r['row_number'] in plan.selection)}
         previous={r['ssid']:r for r in (plan.execution_results or [])}
+        unattributed = set()
         results=[]
         for ssid,proposal in selected.items():
             entry=dict(previous.get(ssid) or {'ssid':ssid,'status':'not_started'})
@@ -1329,6 +1354,8 @@ class SsidPlanService:
                     entry['status']='rolled_back' if entry['status']=='rollback_failed' else 'not_created'
                     entry.pop('external_id',None)
                 elif await self.writer.verify(site_id,external_id,proposal) is True:
+                    if entry.get('external_id') != external_id:
+                        unattributed.add(ssid)
                     entry.update(external_id=external_id,status='verified_configuration')
                 elif plan.status=='uncertain':
                     raise Conflict(f'El SSID «{ssid}» existe con otra configuración. Revísalo en el controlador.')
@@ -1338,4 +1365,5 @@ class SsidPlanService:
                      details={'plan_id': plan_id})
         # not_created cuenta como fila fallida sin efecto remoto.
         return self._finish_plan(plan_id,plan.owner_id,site_id,
-                                 [dict(r,status='failed') if r['status']=='not_created' else r for r in results])
+                                 [dict(r,status='failed') if r['status']=='not_created' else r for r in results],
+                                 unattributed=unattributed)
