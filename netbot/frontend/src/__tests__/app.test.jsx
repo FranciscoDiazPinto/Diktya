@@ -17,7 +17,7 @@ async function login(fetcher, user = client) {
     </StrictMode>,
   );
   fireEvent.click(
-    screen.getByRole("button", { name: "Iniciar sesión · Equipo" }),
+    await screen.findByRole("button", { name: "Iniciar sesión · Equipo" }),
   );
   fireEvent.change(screen.getByLabelText("Correo electrónico"), {
     target: { value: user.email },
@@ -32,8 +32,34 @@ async function login(fetcher, user = client) {
 beforeEach(() => {
   history.replaceState(null, "", "#overview");
   localStorage.clear();
+  sessionStorage.clear();
 });
 describe("React application with the real feature controllers", () => {
+  it("restores the workspace on reload through the browser session", async () => {
+    const first = mockFetch(admin);
+    const ui = await login(first, admin);
+    const [, loginRequest] = first.mock.calls.find(([path]) => path === "/auth/login");
+    expect(loginRequest.headers["X-Netbot-Browser"]).toBe("1");
+    ui.unmount();
+
+    const reloaded = mockFetch(admin, (path, options) => {
+      if (path === "/auth/session") return first("/auth/login", options);
+    });
+    render(<StrictMode><App fetcher={reloaded} /></StrictMode>);
+    await screen.findByRole("button", {name: "Cerrar sesión"});
+    expect(reloaded.mock.calls.some(([path]) => path === "/auth/login")).toBe(false);
+    expect(localStorage.getItem("netbot_tokens")).toBeNull();
+  });
+
+  it("keeps the team login on reload when the session cannot be restored", async () => {
+    const fetcher = mockFetch(admin);
+    const ui = await login(fetcher, admin);
+    ui.unmount();
+    render(<App fetcher={fetcher} />);
+    await screen.findByLabelText("Correo electrónico");
+    expect(screen.queryByRole("button", {name: "Cerrar sesión"})).toBeNull();
+  });
+
   it("prepares and confirms selected VLAN batch rows from provisioning", async () => {
     const changes = "/api/v1/changes";
     const batch = {
@@ -73,6 +99,49 @@ describe("React application with the real feature controllers", () => {
     await screen.findByText(/Aprobación registrada. Actualiza el estado/);
     const [, request] = fetcher.mock.calls.find(([path]) => path.endsWith("/batch-1/confirm"));
     expect(JSON.parse(request.body)).toEqual({revision: "reviewed", row_numbers: [1]});
+  });
+
+  it("starts a catalog and publishes an explicitly reviewed SSID", async () => {
+    const base = "/api/v1/changes/wifi-scopes";
+    const candidate = {external_id: "ssid-1", ssid: "Invitados", vlan_tag: 30};
+    let started = false, registered = false;
+    const fetcher = mockFetch(admin, path => {
+      if (path === base) return response([{id: 7, name: "Feria"}]);
+      if (path === `${base}/7/options`) return response({networks: [], security_profiles: [], aps: []});
+      if (path === `${base}/7/catalog/start`) {
+        started = true;
+        return response({});
+      }
+      if (path === `${base}/7/catalog/approve`) {
+        registered = true;
+        return response({id: 1}, 201);
+      }
+      if (path === `${base}/7/catalog`) {
+        return response({status: started ? "active" : "not_started",
+                         candidates: started ? [{...candidate, present: true, registered}] : []});
+      }
+    });
+    history.replaceState(null, "", "#provisioning");
+    await login(fetcher, admin);
+    const scope = document.querySelector("#ssid-scope");
+    await waitFor(() => expect(scope.options).toHaveLength(2));
+    fireEvent.change(scope, {target: {value: "7"}});
+    const refresh = screen.getByRole("button", {name: "Revisar cierre del ámbito"});
+    await waitFor(() => expect(refresh).toBeEnabled());
+    const details = document.querySelector("#fair-catalog");
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    const form = await screen.findByRole("form", {name: "Iniciar seguimiento de SSID"});
+    fireEvent.change(within(form).getByLabelText(/Fecha y hora de término/), {
+      target: {value: "2030-01-02T18:00"},
+    });
+    fireEvent.submit(form);
+    const approve = await screen.findByRole("button", {name: "Incorporar Invitados a Mi red"});
+    expect(registered).toBe(false);
+    fireEvent.click(approve);
+    await screen.findByText("Invitados · VLAN 30 · En Mi red");
+    const [, request] = fetcher.mock.calls.find(([path]) => path.endsWith("/catalog/approve"));
+    expect(JSON.parse(request.body)).toEqual(candidate);
   });
 
   it("requires a reviewed closure revision before submitting", async () => {
@@ -166,7 +235,7 @@ describe("React application with the real feature controllers", () => {
     );
     render(<App fetcher={fetcher} />);
     fireEvent.click(
-      screen.getByRole("button", { name: "Iniciar sesión · Equipo" }),
+      await screen.findByRole("button", { name: "Iniciar sesión · Equipo" }),
     );
     fireEvent.change(screen.getByLabelText("Correo electrónico"), {
       target: { value: client.email },
@@ -183,7 +252,7 @@ describe("React application with the real feature controllers", () => {
       resolve(response({ access_token: "late", refresh_token: "late" })),
     );
     expect(
-      screen.getByRole("button", { name: "Iniciar sesión · Equipo" }),
+      await screen.findByRole("button", { name: "Iniciar sesión · Equipo" }),
     ).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Cerrar sesión" }),

@@ -60,7 +60,9 @@ export default function App({ fetcher, storage }) {
   );
   return (
     <ErrorBoundary>
-      {session.user ? (
+      {session.restoring ? (
+        <main role="status">Comprobando sesión…</main>
+      ) : session.user ? (
         <Workspace key={session.state.session} runtime={runtime} />
       ) : session.screen === "guest" ? (
         <Guest runtime={runtime} onLogin={loginScreen} />

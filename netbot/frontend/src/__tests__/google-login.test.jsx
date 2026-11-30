@@ -52,6 +52,7 @@ const googleFetch = (override = () => undefined) =>
     if (path === "/auth/google") return response(tokens());
   });
 afterEach(() => {
+  sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -76,7 +77,7 @@ it("uses only the server client ID and nonce, then sends the credential and sing
     fetcher = googleFetch();
   render(<App fetcher={fetcher} />);
   fireEvent.click(
-    screen.getByRole("button", { name: "Iniciar sesión · Equipo" }),
+    await screen.findByRole("button", { name: "Iniciar sesión · Equipo" }),
   );
   fireEvent.click(
     await screen.findByRole("button", { name: "Continuar con Google" }),
@@ -96,7 +97,7 @@ it("ignores a Google popup callback after returning to guest chat", async () => 
     fetcher = googleFetch();
   render(<App fetcher={fetcher} />);
   fireEvent.click(
-    screen.getByRole("button", { name: "Iniciar sesión · Equipo" }),
+    await screen.findByRole("button", { name: "Iniciar sesión · Equipo" }),
   );
   await screen.findByRole("button", { name: "Continuar con Google" });
   const callback = google.options.callback;
@@ -104,7 +105,7 @@ it("ignores a Google popup callback after returning to guest chat", async () => 
   await act(async () => callback({ credential: "late-google-token" }));
   expect(fetcher.mock.calls.some(([p]) => p === "/auth/google")).toBe(false);
   expect(
-    screen.getByRole("button", { name: "Iniciar sesión · Equipo" }),
+    await screen.findByRole("button", { name: "Iniciar sesión · Equipo" }),
   ).toBeVisible();
 });
 it("does not restore a pending Google login after navigation cancels it", async () => {
@@ -118,7 +119,7 @@ it("does not restore a pending Google login after navigation cancels it", async 
   );
   render(<App fetcher={fetcher} />);
   fireEvent.click(
-    screen.getByRole("button", { name: "Iniciar sesión · Equipo" }),
+    await screen.findByRole("button", { name: "Iniciar sesión · Equipo" }),
   );
   fireEvent.click(
     await screen.findByRole("button", { name: "Continuar con Google" }),
@@ -136,7 +137,7 @@ it("rejects duplicate SDK callbacks and keeps local password login available aft
     );
   render(<App fetcher={fetcher} />);
   fireEvent.click(
-    screen.getByRole("button", { name: "Iniciar sesión · Equipo" }),
+    await screen.findByRole("button", { name: "Iniciar sesión · Equipo" }),
   );
   await screen.findByRole("button", { name: "Continuar con Google" });
   fireEvent.change(screen.getByLabelText("Contraseña", { exact: true }), {

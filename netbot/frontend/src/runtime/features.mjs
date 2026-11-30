@@ -83,6 +83,11 @@ export function mountFeatures(root, runtime, navigate) {
     isChatCurrent,
     chatMessages,
     onScopeCreated: scope => changePlans.addScope(scope),
+    onCatalogApproved: async () => {
+      const session = state.session;
+      const networks = await api.authedRequest("/api/v1/networks");
+      if (session === state.session) support.setNetworks(networks);
+    },
     onOpenPlans: () =>
       navigation.currentView === "overview" &&
       navigation.navigate("provisioning"),

@@ -102,6 +102,13 @@ button { cursor: pointer; }
 .csv-panel input[type=file] { max-width: 100%; font-size: 12px; }
 .csv-panel button { padding: 9px 12px; color: var(--ink); border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
 .csv-panel button:disabled { opacity: .55; cursor: not-allowed; }
+#fair-catalog { margin-block: 12px; }
+#fair-catalog > summary { cursor: pointer; font-weight: 600; }
+#fair-catalog-end { min-width: 0; }
+#fair-catalog-list { padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+#fair-catalog-list > li + li { margin-block-start: 10px; }
+#fair-catalog-list button { display: block; margin-block-start: 5px; }
+
 
 /* Entrada pública y atención temporal para tótems. */
 [hidden] { display: none !important; }

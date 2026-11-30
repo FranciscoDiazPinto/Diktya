@@ -45,6 +45,26 @@ it("waits for slow batches and deduplicates manual refresh before scheduling aga
   expect(request).toHaveBeenCalledTimes(12);
   unmount();
 });
+it("shows fast responses while a source is slow and pauses outside monitoring", async () => {
+  let finishTraffic;
+  const traffic = new Promise((resolve) => { finishTraffic = resolve; });
+  const request = vi.fn((path) => path.startsWith("/interfaces/traffic") ? traffic : Promise.resolve(metric([])));
+  const value = runtime(request);
+  const { result, rerender } = renderHook(({ view }) => useMonitoring(value, true, view), {
+    initialProps: { view: "overview" },
+  });
+  await act(async () => {});
+  expect(result.current.data.system.data).toEqual([]);
+  expect(result.current.data.traffic).toBeUndefined();
+  expect(request.mock.calls.map(([path]) => path)).not.toContain("/firewall/events?limit=200");
+  const signal = request.mock.calls.at(-1)[1].signal;
+  rerender({ view: "support-panel" });
+  expect(signal.aborted).toBe(true);
+  await act(async () => finishTraffic(metric(["late"])));
+  expect(result.current.data.traffic).toBeUndefined();
+  expect(request).toHaveBeenCalledTimes(5);
+});
+
 it("aborts background requests, rejects late data and resumes with a fresh batch", async () => {
   let visibility = "visible",
     resolve;

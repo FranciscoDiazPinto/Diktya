@@ -3,6 +3,7 @@ import asyncio
 import contextlib
 import logging
 from contextlib import asynccontextmanager
+from functools import partial
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from fastapi import FastAPI
@@ -11,6 +12,8 @@ from app.core.config import get_settings
 from app.agents.orchestrator import Orchestrator
 from app.auth.service import purge_expired_sessions
 from app.changes.service import expire_due as expire_vlan_reservations
+from app.changes.fair_catalog import refresh_catalogs
+from app.changes.wifi_inventory import WifiInventory
 from app.core.database import SessionLocal
 from app.chat.guest import expire_guest_sessions, sessions
 from app.networks.email_recovery import purge_expired as purge_wifi_recoveries
@@ -53,6 +56,9 @@ def build_orchestrator(settings, collector: InventoryCollector | None, ticket_ag
         orchestrator.register("tickets", ticket_agent.run_cycle, settings.ticket_agent_interval_seconds)
     # La limpieza no compite con el arranque: su primer ciclo espera un intervalo.
     orchestrator.register("housekeeping", housekeeping_cycle, 300.0, initial_delay=300.0)
+    if settings.unifi_inventory_mode == "api":
+        orchestrator.register("fair_catalog", partial(refresh_catalogs, SessionLocal, WifiInventory(settings)),
+                              60.0, initial_delay=60.0)
     return orchestrator
 
 

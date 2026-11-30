@@ -1,5 +1,5 @@
 // Propuestas y confirmación por API; ninguna escritura de red desde el LLM.
-export function createSsidPlans({document, Option, state, api, textNode, captureChat, isChatCurrent, chatMessages, onOpenPlans = () => {}, onScopeCreated = () => {}}) {
+export function createSsidPlans({document, Option, state, api, textNode, captureChat, isChatCurrent, chatMessages, onOpenPlans = () => {}, onScopeCreated = () => {}, onCatalogApproved = () => {}}) {
   const $ = s => document.querySelector(s), panel = $('#ssid-panel'), scope = $('#ssid-scope');
   let generation = 0, options = null, aps = [], busy = false;
   const capture = () => ({session:state.session,generation});
@@ -13,6 +13,89 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
   const successorUsers = $('#fair-successor-users');
   let closurePreview = null;
   let closed = false;
+
+  const catalog = $('#fair-catalog');
+  const catalogStart = $('#fair-catalog-start');
+  const catalogStatus = $('#fair-catalog-status');
+  const catalogList = $('#fair-catalog-list');
+  const catalogEndpoint = () => `/wifi-scopes/${Number(scope.value)}/catalog`;
+  const catalogPost = (payload) => ({method: 'POST', body: JSON.stringify(payload)});
+
+  function clearCatalog() {
+    catalog.open = false;
+    catalog.hidden = closure.hidden || !scope.value;
+    catalogStart.hidden = true;
+    catalogStatus.textContent = '';
+    catalogList.replaceChildren();
+    $('#fair-catalog-end').value = '';
+  }
+
+  function showCatalog(data, context) {
+    catalogStart.hidden = data.status !== 'not_started' || closed;
+    catalogStart.action = `/api/v1/changes${catalogEndpoint()}/start`;
+    const labels = {
+      active: 'Seguimiento activo.',
+      not_started: 'La lectura inicial separa los SSID que ya existían.',
+      closed: 'Seguimiento finalizado.',
+      scope_changed: 'El sitio o las VLAN del ámbito cambiaron. Seguimiento detenido.',
+    };
+    catalogStatus.textContent = labels[data.status];
+    if (data.status === 'active' && data.ends_at) {
+      catalogStatus.textContent += ` Hasta el ${new Date(data.ends_at).toLocaleString('es-CL', {hour12: false})}.`;
+    }
+    if (data.last_read_at) {
+      catalogStatus.textContent += ` Última lectura: ${new Date(data.last_read_at).toLocaleString('es-CL', {hour12: false})}.`;
+    }
+    catalogList.replaceChildren(...data.candidates.map((candidate) => {
+      const status = !candidate.present ? 'Revisar: ausente del inventario o fuera del ámbito'
+        : candidate.registered ? 'En Mi red' : 'Pendiente de revisión';
+      const item = textNode('li', `${candidate.ssid} · VLAN ${candidate.vlan_tag} · ${status}`);
+      if (data.status === 'active' && candidate.present && !candidate.registered) {
+        const approve = textNode('button', `Incorporar ${candidate.ssid} a Mi red`);
+        approve.type = 'button';
+        approve.addEventListener('click', async () => {
+          if (!current(context)) return;
+          approve.disabled = true;
+          await loadCatalog('/approve', catalogPost({
+            external_id: candidate.external_id, ssid: candidate.ssid, vlan_tag: candidate.vlan_tag,
+          }));
+          approve.disabled = false;
+        });
+        item.append(approve);
+      }
+      return item;
+    }));
+  }
+
+  async function loadCatalog(path = '', options) {
+    if (catalog.hidden || !scope.value || busy) return;
+    const context = capture(), endpoint = catalogEndpoint();
+    controls(true);
+    try {
+      if (path) await request(endpoint + path, options);
+      if (!current(context)) return;
+      if (path === '/approve') await onCatalogApproved();
+      const data = await request(endpoint);
+      if (current(context)) {
+        showCatalog(data, context);
+        if (path) $('#fair-catalog-refresh').focus();
+      }
+    } catch (error) {
+      if (current(context)) catalogStatus.textContent = error.message;
+    } finally {
+      if (current(context)) controls(false);
+    }
+  }
+
+  catalog.addEventListener('toggle', () => { if (catalog.open) void loadCatalog(); });
+  $('#fair-catalog-refresh').addEventListener('click', () => loadCatalog());
+  catalogStart.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const endsAt = new Date($('#fair-catalog-end').value);
+    if (Number.isFinite(endsAt.getTime())) {
+      return loadCatalog('/start', catalogPost({ends_at: endsAt.toISOString()}));
+    }
+  });
 
   function clearClosure() {
     closurePreview = null;
@@ -130,7 +213,7 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
           ? 'Cambios bloqueados. Quedan trabajos activos o pendientes de conciliación.'
           : 'Cambios bloqueados para esta feria.'
         : 'Vista previa disponible. Revisa los planes y las reservas antes de confirmar.';
-      if (confirm) await refresh();
+      if (confirm) { clearCatalog(); await refresh(); }
       if (current(context)) await loadSuccessorUsers(context, result);
     } catch (error) {
       if (current(context)) $('#ssid-status').textContent = error.message;
@@ -152,11 +235,14 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
     previewButton.disabled = value || !scope.value;
     confirmButton.disabled = value;
     $('#fair-successor-submit').disabled = value;
+    $('#fair-catalog-refresh').disabled = value;
+    catalogStart.querySelector('button[type=submit]')?.toggleAttribute('disabled', value);
   }
   function reset() {
     generation += 1; options = null; aps = []; panel.hidden = true;
     closed = false; closure.hidden = true; clearClosure();
     scope.replaceChildren(new Option('Selecciona un ámbito',''));
+    clearCatalog();
     $('#ssid-network').replaceChildren(new Option('Selecciona una red','')); $('#ssid-profile').replaceChildren(new Option('Selecciona un perfil',''));
     $('#ssid-aps').replaceChildren(); $('#ssid-plan-list').replaceChildren();
     for (const id of ['ssid-name','ssid-purpose','ssid-csv']) $(`#${id}`).value = '';
@@ -248,7 +334,7 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
     } catch(error) { if(current(context)) $('#ssid-status').textContent = error.message; }
   }
   scope.addEventListener('change',async () => {
-    closed = false; clearClosure();
+    closed = false; clearClosure(); clearCatalog();
     generation += 1; options = null; aps = []; $('#ssid-aps').replaceChildren(); $('#ssid-source').textContent=''; controls(false);
     $('#ssid-network').replaceChildren(new Option('Selecciona una red','')); $('#ssid-profile').replaceChildren(new Option('Selecciona un perfil',''));
     if(!scope.value) return; const context = capture(); controls(true);

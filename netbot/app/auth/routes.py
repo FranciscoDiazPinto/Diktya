@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.config import get_settings
 
 from .dependencies import get_current_user, require_permission
 from .models import User
@@ -15,9 +17,30 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 admin_router = APIRouter(prefix="/admin", tags=["administration"])
 
 
+def _browser_cookie(request: Request) -> tuple[str, bool]:
+    local_http = (
+        get_settings().environment == "development"
+        and request.url.scheme == "http"
+        and request.url.hostname in {"localhost", "127.0.0.1", "::1"}
+    )
+    return ("netbot_session_local", False) if local_http else ("__Host-netbot_session", True)
+
+
+def _remember_browser(request: Request, response: Response, tokens: TokenResponse) -> TokenResponse:
+    if request.headers.get("X-Netbot-Browser") == "1":
+        name, secure = _browser_cookie(request)
+        response.set_cookie(
+            name, f"{tokens.access_token}~{tokens.refresh_token}",
+            max_age=get_settings().access_token_expire_minutes * 60,
+            httponly=True, secure=secure, samesite="strict", path="/",
+        )
+    return tokens
+
+
 @router.post("/login", response_model=TokenResponse)
-def login(data: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    return service.login(data, db)
+def login(data: LoginRequest, request: Request, response: Response,
+          db: Session = Depends(get_db)) -> TokenResponse:
+    return _remember_browser(request, response, service.login(data, db))
 
 
 @router.get("/google/config", response_model=GoogleLoginConfig)
@@ -31,8 +54,21 @@ def google_challenge(db: Session = Depends(get_db)) -> GoogleChallengeRead:
 
 
 @router.post("/google", response_model=TokenResponse)
-def google_sign_in(data: GoogleLoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    return google_login.login(data, db)
+def google_sign_in(data: GoogleLoginRequest, request: Request, response: Response,
+                   db: Session = Depends(get_db)) -> TokenResponse:
+    return _remember_browser(request, response, google_login.login(data, db))
+
+
+@router.get("/session", response_model=TokenResponse, status_code=status.HTTP_200_OK)
+def browser_session(request: Request,
+                    browser: str | None = Header(default=None, alias="X-Netbot-Browser"),
+                    db: Session = Depends(get_db)) -> TokenResponse | Response:
+    name, _ = _browser_cookie(request)
+    access, _, refresh_token = request.cookies.get(name, "").partition("~")
+    if browser != "1" or not access or not refresh_token:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=access), db)
+    return TokenResponse(access_token=access, refresh_token=refresh_token)
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -41,8 +77,12 @@ def refresh(data: RefreshRequest, db: Session = Depends(get_db)) -> TokenRespons
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(data: RefreshRequest, db: Session = Depends(get_db)) -> None:
-    return service.logout(data, db)
+def logout(data: RefreshRequest, request: Request, response: Response,
+           db: Session = Depends(get_db)) -> None:
+    service.logout(data, db)
+    name, secure = _browser_cookie(request)
+    if request.cookies.get(name, "").partition("~")[2] == data.refresh_token:
+        response.delete_cookie(name, path="/", httponly=True, secure=secure, samesite="strict")
 
 
 @router.post("/password", status_code=status.HTTP_204_NO_CONTENT)

@@ -47,11 +47,13 @@ def test_disabled_is_public_but_does_not_issue_challenges_or_sessions(client):
 
 def test_preapproved_login_binds_subject_and_uses_normal_netbot_sessions(client, db_session, admin_user, monkeypatch, google_enabled):
     data, _ = prepare(client, monkeypatch)
-    result = client.post('/auth/google', json=data)
+    browser = {'X-Netbot-Browser': '1'}
+    result = client.post('https://netbot.test/auth/google', json=data, headers=browser)
     assert result.status_code == 200
     assert 'no-store' in result.headers['cache-control']
     tokens = result.json()
     assert tokens['access_token'] != data['credential']
+    assert client.get('https://netbot.test/auth/session', headers=browser).json() == tokens
     headers = {'Authorization': 'Bearer '+tokens['access_token']}
     assert client.get('/auth/me', headers=headers).json()['id'] == admin_user.id
     assert db_session.get(GoogleIdentity, admin_user.id).subject == 'google-stable-user-1'

@@ -1,6 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApi } from "../../modules/api.mjs";
 
+const teamMode = "netbot_team_mode";
+function rememberTeamMode(active) {
+  try {
+    if (active) sessionStorage.setItem(teamMode, "1");
+    else sessionStorage.removeItem(teamMode);
+  } catch {
+    // Preferencia de pantalla opcional.
+  }
+}
+function initialScreen() {
+  try {
+    return sessionStorage.getItem(teamMode) === "1" ? "login" : "guest";
+  } catch {
+    return "guest";
+  }
+}
+
+const browserHeaders = { "X-Netbot-Browser": "1" };
 const defaultFetch = (...args) => fetch(...args);
 export function useSession({
   fetcher = defaultFetch,
@@ -8,8 +26,9 @@ export function useSession({
 } = {}) {
   const state = useRef({ user: null, session: 0 }).current;
   const [user, setUser] = useState(null),
-    [screen, setScreen] = useState("guest");
+    [screen, setScreen] = useState(initialScreen);
   const [message, setMessage] = useState("");
+  const [restoring, setRestoring] = useState(true);
   const attempt = useRef(0),
     expireRef = useRef(() => {}),
     mounted = useRef(true);
@@ -33,6 +52,7 @@ export function useSession({
       api.clearTokens();
       setUser(null);
       setMessage(notice);
+      rememberTeamMode(expired);
       setScreen(expired ? "login" : "guest");
       if (tokens?.refresh_token)
         api
@@ -55,6 +75,33 @@ export function useSession({
       state.user = null;
       api.clearTokens();
     };
+  }, [api, state]);
+  useEffect(() => {
+    let cancelled = false;
+    const epoch = state.session;
+    const current = () => !cancelled && state.session === epoch;
+    async function restore() {
+      try {
+        const tokens = await api.apiRequest("/auth/session", {
+          headers: browserHeaders,
+          cache: "no-store",
+        });
+        if (!current() || !tokens?.access_token) return;
+        const person = await api.apiRequest("/auth/me", {}, tokens.access_token);
+        if (!current()) return;
+        rememberTeamMode(true);
+        api.setTokens(tokens);
+        state.session++;
+        state.user = person;
+        setUser(person);
+      } catch {
+        // Una cookie vencida o una API indisponible deja disponible el login.
+      } finally {
+        if (!cancelled) setRestoring(false);
+      }
+    }
+    void restore();
+    return () => { cancelled = true; };
   }, [api, state]);
   useEffect(() => {
     if (!user) return;
@@ -96,11 +143,13 @@ export function useSession({
         epoch === state.session;
       const tokens = await api.apiRequest(path, {
         method: "POST",
+        headers: browserHeaders,
         body: JSON.stringify(body),
       });
       if (!current()) return;
       const person = await api.apiRequest("/auth/me", {}, tokens.access_token);
       if (!current()) return;
+      rememberTeamMode(true);
       api.setTokens(tokens);
       state.session++;
       state.user = person;
@@ -124,6 +173,7 @@ export function useSession({
   const openScreen = useCallback((next) => {
     attempt.current++;
     setMessage("");
+    rememberTeamMode(next === "login");
     setScreen(next);
   }, []);
   return {
@@ -132,6 +182,7 @@ export function useSession({
     user,
     screen,
     message,
+    restoring,
     login,
     loginGoogle,
     signOut,

@@ -137,6 +137,10 @@ En **Recuperar planes**, pulsa **Retomar filas pendientes**. La API `POST /api/v
 
 Al finalizar o conciliar un plan real de creación de SSID, el worker registra las filas verificadas en el catálogo local si el ámbito sigue abierto. La ficha usa el sitio y el evento del ámbito y el identificador del SSID devuelto por UniFi. Una ficha existente con ese identificador se conserva. El registro no concede asignaciones ni configura la entrega de credenciales.
 
+En **Aprovisionamiento → Planes de SSID por ámbito → Catálogo de la feria**, el administrador selecciona un ámbito abierto y define la fecha y hora de término. **Tomar lectura inicial** registra los identificadores que ya existen en el sitio. Netbot consulta UniFi cada minuto en modo `UNIFI_INVENTORY_MODE=api`, hasta la fecha de término o el cierre del ámbito. Solo detecta candidatos en las redes UniFi del ámbito con VLAN coincidente. Una consulta incompleta conserva la última lectura válida.
+
+**Incorporar a Mi red** vuelve a consultar el SSID y valida el identificador, nombre y VLAN antes de registrar la ficha local. Los hallazgos ausentes o fuera de ámbito quedan para revisión. Las fichas, sus permisos y el historial se conservan después del cierre. Se requiere la migración `028_fair_catalog_sync`. Endpoints administrativos: `GET /api/v1/changes/wifi-scopes/{scope_id}/catalog`, `POST …/catalog/start` con `ends_at` con zona horaria y `POST …/catalog/approve` con `external_id`, `ssid` y `vlan_tag`.
+
 ### Cierre de feria
 
 En **Aprovisionamiento → Planes de SSID por ámbito**, selecciona el ámbito y abre **Revisar cierre del ámbito**. El panel muestra los planes que se cancelarán, los trabajos que deben terminar o conciliarse y las reservas que se liberarán o conservarán. La acción **Confirmar cierre del ámbito** usa la revisión mostrada. Puedes volver a consultar el ámbito después de una conciliación.

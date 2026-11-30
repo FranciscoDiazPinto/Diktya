@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from app.auth.dependencies import require_permission
 from app.auth.models import User
@@ -17,6 +17,8 @@ from .service import (InventoryUnavailable, ReservationAlreadyReleased, Reservat
 
 from .csv_service import CsvImportService
 from .fair_closure import confirm_fair_closure, preview_fair_closure
+from .fair_catalog import approve_candidate, catalog_status, start_catalog
+from .wifi_inventory import WifiInventory
 from .csv_schemas import CsvImportRead, CsvImportSummary, CsvConfirm, CsvLimits
 from .dependencies import get_csv_service, read_csv_body
 
@@ -44,6 +46,48 @@ def fair_closure_confirm(
     db: Session = Depends(get_db),
 ):
     return confirm_fair_closure(db, actor, scope_id, payload.revision)
+
+
+class FairCatalogStart(BaseModel):
+    ends_at: AwareDatetime
+
+
+class FairCatalogApproval(BaseModel):
+    external_id: str = Field(min_length=1, max_length=160)
+    ssid: str = Field(min_length=1, max_length=64)
+    vlan_tag: int = Field(ge=1, le=4094)
+
+
+@router.get("/wifi-scopes/{scope_id}/catalog")
+def read_fair_catalog(
+    scope_id: int,
+    actor: User = Depends(require_permission(Permission.NETWORKS_MANAGE.value)),
+    db: Session = Depends(get_db),
+):
+    return catalog_status(db, actor, scope_id)
+
+
+@router.post("/wifi-scopes/{scope_id}/catalog/start")
+async def start_fair_catalog(
+    scope_id: int,
+    payload: FairCatalogStart,
+    actor: User = Depends(require_permission(Permission.NETWORKS_MANAGE.value)),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    return await start_catalog(db, actor, scope_id, payload.ends_at, WifiInventory(settings))
+
+
+@router.post("/wifi-scopes/{scope_id}/catalog/approve", status_code=201)
+async def approve_fair_catalog_candidate(
+    scope_id: int,
+    payload: FairCatalogApproval,
+    actor: User = Depends(require_permission(Permission.NETWORKS_MANAGE.value)),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    return await approve_candidate(db, actor, scope_id, payload.external_id,
+                                   {'ssid': payload.ssid, 'vlan_tag': payload.vlan_tag}, WifiInventory(settings))
 
 
 @router.get("/csv-imports/options", response_model=CsvLimits)

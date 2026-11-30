@@ -34,6 +34,12 @@ def create_network(payload: NetworkCreate, db: Session, actor: User) -> NetworkR
     return NetworkRead.model_validate(network)
 
 
+def registered_fair_broadcasts(db: Session, site: str, event_name: str) -> set[str]:
+    return set(db.scalars(select(Network.external_id).where(
+        Network.site == site, Network.event_name == event_name,
+    )))
+
+
 def register_verified_fair_network(payload: NetworkCreate, db: Session) -> None:
     """Registra un alta verificada por el worker, dentro de su transacción."""
     existing = select(Network.id).where(

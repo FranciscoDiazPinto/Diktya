@@ -568,3 +568,59 @@ def test_open_successor_fair_requires_review_and_keeps_a_separate_scope(client, 
     assert successor['accepts_changes'] is True
     assert successor['pending'] == successor['linked_reservations'] == []
     assert client.post(f'{source}/successor', headers=x.admin, json=payload).status_code == 409
+
+
+def test_fair_catalog_baselines_and_reviews_external_ssids(client, db_session, ssid_setup, monkeypatch):
+    from datetime import timedelta
+    from app.changes.fair_catalog import _refresh
+    from app.changes.wifi_inventory import WifiInventory
+
+    x = ssid_setup
+    original = {'id': 'old', 'ssid': 'Red anterior', 'network_id': 'demo-network-20'}
+    new = {'id': 'new', 'ssid': 'Red de feria', 'network_id': 'demo-network-20'}
+    foreign = {'id': 'other', 'ssid': 'Otra red', 'network_id': 'other-network'}
+    broadcasts = [original]
+
+    async def read(_self, site):
+        return {
+            'source': 'unifi', 'simulated': False, 'site_id': site, 'ssids': list(broadcasts),
+            'networks': [{'id': 'demo-network-20', 'tag': 20}, {'id': 'other-network', 'tag': 20}],
+        }
+
+    monkeypatch.setattr(WifiInventory, 'read', read)
+    url = f'/api/v1/changes/wifi-scopes/{x.scope}/catalog'
+    window = {'ends_at': (utc_now() + timedelta(days=1)).isoformat()}
+    assert client.post(f'{url}/start', headers=x.headers, json=window).status_code == 403
+    started = client.post(f'{url}/start', headers=x.admin, json=window)
+    assert started.status_code == 200, started.text
+    assert started.json()['candidates'] == []
+    assert client.post(f'{url}/start', headers=x.admin, json=window).status_code == 409
+
+    broadcasts.extend([new, foreign])
+    asyncio.run(_refresh(db_session, x.scope, WifiInventory(x.settings)))
+    candidates = client.get(url, headers=x.admin).json()['candidates']
+    assert [row['external_id'] for row in candidates] == ['new']
+    assert client.get('/api/v1/networks', headers=x.admin).json() == []
+    approval = {k: candidates[0][k] for k in ('external_id', 'ssid', 'vlan_tag')}
+    assert client.post(f'{url}/approve', headers=x.admin, json={**approval, 'ssid': 'Cambió'}).status_code == 409
+    approved = client.post(f'{url}/approve', headers=x.admin, json=approval)
+    assert approved.status_code == 201, approved.text
+    assert approved.json()['ssid'] == 'Red de feria'
+    assert client.get('/api/v1/networks', headers=x.headers).json() == []
+
+    broadcasts.remove(new)
+    asyncio.run(_refresh(db_session, x.scope, WifiInventory(x.settings)))
+    candidate = client.get(url, headers=x.admin).json()['candidates'][0]
+    assert candidate['registered'] and not candidate['present']
+    assert len(client.get('/api/v1/networks', headers=x.admin).json()) == 1
+
+
+    closure_url = url.removesuffix('/catalog')
+    preview = client.get(f'{closure_url}/closure-preview', headers=x.admin).json()
+    closed = client.post(f'{closure_url}/closure-confirm', headers=x.admin, json={'revision': preview['revision']})
+    assert closed.status_code == 200
+    broadcasts.append(new)
+    asyncio.run(_refresh(db_session, x.scope, WifiInventory(x.settings)))
+    status = client.get(url, headers=x.admin).json()
+    assert status['status'] == 'closed'
+    assert status['candidates'] == [candidate]

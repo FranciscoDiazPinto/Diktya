@@ -884,6 +884,19 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
         </form>
         {"\n            "}
         <section id="fair-closure" hidden aria-labelledby="fair-closure-heading">
+          <details id="fair-catalog" hidden>
+            <summary>Catálogo de la feria</summary>
+            <p id="fair-catalog-status" role="status"></p>
+            <form id="fair-catalog-start" className="support-form" method="post" hidden
+                  aria-labelledby="fair-catalog-start-heading">
+              <h4 id="fair-catalog-start-heading">Iniciar seguimiento de SSID</h4>
+              <label htmlFor="fair-catalog-end">Fecha y hora de término (obligatorio)</label>
+              <input id="fair-catalog-end" name="ends_at" type="datetime-local" required />
+              <button type="submit">Tomar lectura inicial</button>
+            </form>
+            <button id="fair-catalog-refresh" type="button">Actualizar lista</button>
+            <ul id="fair-catalog-list"></ul>
+          </details>
           <h3 id="fair-closure-heading">Cierre de feria</h3>
           <button id="fair-closure-preview" type="button" disabled>
             Revisar cierre del ámbito

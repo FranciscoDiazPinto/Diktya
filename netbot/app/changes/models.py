@@ -58,6 +58,7 @@ class WifiScope(Base):
     site_id: Mapped[str] = mapped_column(String(160))
     resources: Mapped[dict] = mapped_column(JSON)
     accepts_changes: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    catalog_sync: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 
 class WifiScopeGrant(Base):

@@ -6,7 +6,15 @@ const RESOURCES = {
   stats: "/firewall/stats",
   events: "/firewall/events?limit=200",
 };
-export function useMonitoring(runtime, enabled) {
+const VIEW_RESOURCES = {
+  overview: ["system", "interfaces", "clients", "stats", "traffic"],
+  interfaces: ["interfaces"],
+  clients: ["clients"],
+  firewall: ["stats", "events"],
+};
+
+export function useMonitoring(runtime, enabled, view) {
+  const requested = view ? VIEW_RESOURCES[view] : null;
   const [data, setData] = useState({}),
     [error, setError] = useState(""),
     [lastSync, setLastSync] = useState(null);
@@ -31,6 +39,7 @@ export function useMonitoring(runtime, enabled) {
     async function run() {
       if (
         !enabled ||
+        (view && !requested) ||
         !active ||
         !visible() ||
         running ||
@@ -52,30 +61,26 @@ export function useMonitoring(runtime, enabled) {
         ...RESOURCES,
         traffic: `/interfaces/traffic?window=${windowSeconds}`,
       };
+      const keys = view ? requested : Object.keys(resources);
+      const failures = [];
       try {
-        const results = await Promise.allSettled(
-          Object.values(resources).map((path) =>
-            runtime.api.monitoringRequest(path, { signal }),
-          ),
-        );
-        if (!current()) return;
-        const next = {},
-          failures = [];
-        Object.keys(resources).forEach((key, i) => {
-          const result = results[i];
-          if (result.status === "fulfilled") next[key] = result.value;
-          else {
-            next[key] = { status: "unavailable", data: null };
+        await Promise.all(keys.map(async (key) => {
+          let response;
+          try {
+            response = await runtime.api.monitoringRequest(resources[key], { signal });
+          } catch {
+            if (!current()) return;
             failures.push(key);
+            response = { status: "unavailable", data: null };
           }
-        });
-        setData(next);
+          if (!current()) return;
+          setData((previous) => ({ ...previous, [key]: response }));
+        }));
+        if (!current()) return;
         setLastSync(new Date());
-        setError(
-          failures.length
-            ? "No se pudieron consultar: " + failures.join(", ") + "."
-            : "",
-        );
+        setError(failures.length
+          ? "No se pudieron consultar: " + failures.join(", ") + "."
+          : "");
       } finally {
         if (current()) {
           running = false;
@@ -99,6 +104,9 @@ export function useMonitoring(runtime, enabled) {
       document.removeEventListener("visibilitychange", onVisibility);
       if (cycle.current === run) cycle.current = null;
     };
-  }, [runtime, enabled, windowSeconds]);
-  return { data, error, lastSync, busy, refresh, windowSeconds, setWindow };
+  }, [runtime, enabled, view, requested, windowSeconds]);
+  const activeData = requested
+    ? Object.fromEntries(requested.filter((key) => key in data).map((key) => [key, data[key]]))
+    : data;
+  return { data, activeData, error, lastSync, busy, refresh, windowSeconds, setWindow };
 }

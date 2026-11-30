@@ -66,6 +66,7 @@ export function mockFetch(user = client, overrides = () => undefined) {
     if (custom !== undefined) return custom;
     const url = new URL(path, "http://localhost"),
       p = url.pathname;
+    if (p === "/auth/session") return response(null, 204);
     if (p === "/auth/login") return response(tokens());
     if (p === "/auth/me") return response(user);
     if (p === "/auth/logout") return response(null, 204);

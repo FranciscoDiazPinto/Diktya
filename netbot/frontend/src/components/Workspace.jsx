@@ -39,7 +39,7 @@ export function Workspace({ runtime }) {
     mobile = useMobileNavigation();
   const headingId = useId();
   const global = user.permissions?.includes("monitoring:read"),
-    monitoring = useMonitoring(runtime, global);
+    monitoring = useMonitoring(runtime, global, view);
   const heading = useRef(null);
   runtime.currentView = view;
   const route = useRef(navigate);
@@ -63,7 +63,7 @@ export function Workspace({ runtime }) {
   const canView = (key) => allowed.some((v) => v[0] === key),
     name = user.full_name || user.email.split("@")[0],
     source = monitoring.data.system?.source;
-  const resources = Object.values(monitoring.data);
+  const resources = Object.values(monitoring.activeData);
   const stale = resources.some((r) => r.stale);
   const health =
     monitoring.error ||
@@ -279,7 +279,7 @@ export function Workspace({ runtime }) {
               </div>
             )}
           </section>
-          {monitoringView && <MonitoringNotices monitoring={monitoring} />}
+          {monitoringView && <MonitoringNotices monitoring={{ ...monitoring, data: monitoring.activeData }} />}
           <section hidden={view !== "overview"} aria-label="Resumen">
             <div
               className={"overview-with-chat" + (!global ? " personal" : "")}

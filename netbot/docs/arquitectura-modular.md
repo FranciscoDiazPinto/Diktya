@@ -99,7 +99,8 @@ Para un despliegue: detener API y todos los workers → `alembic upgrade head` �
 | Archivo en modules/ | Responsabilidad |
 |---|---|
 | api.mjs | HTTP, tokens, una renovación compartida y rechazo de respuestas de otra época de sesión. |
-| src/hooks/useSession.jsx | Login/logout/perfil, expiración y cancelación de intentos anteriores. |
+| src/hooks/useSession.jsx | Login, recuperación por cookie, perfil, expiración y cancelación de intentos anteriores. |
+| src/hooks/useMonitoring.jsx | Consulta métricas de la vista activa y muestra las respuestas conforme llegan. |
 | chat.mjs | Conversación, versión, selección, historial y mensajes. |
 | src/hooks/useMonitoring.jsx y components/Monitoring.jsx | Estado de métricas, polling, indicadores, gráficos y tablas React. |
 | inventory.mjs | Resumen, dispositivos, alertas, SSID/VLAN y planos de cobertura. |
@@ -149,6 +150,8 @@ El inventario, alertas, disponibilidad y planos se implementan en `monitoring.in
 `providers.access_points.AccessPointAdapter` reutiliza el inventario normalizado UniFi para DTO mínimos por red, con sitio resuelto y estado explícito. No recolecta estadísticas ni presume heartbeat. `networks.telemetry` filtra por vinculación sitio/AP de la migración 009 y reautoriza tras las esperas. `MonitoringResponse.stale` identifica lecturas anteriores en la retención acotada; cambios y diagnósticos rechazan datos vencidos.
 
 `frontend/src/hooks/useNavigation.jsx` controla las rutas por hash; cada controlador mantiene su estado privado. Resumen contiene dashboard y chat; inventario, alertas, redes, planos y demás módulos tienen vistas independientes. `inventory.mjs` y `notifications.mjs` conservan sus contratos y reciben coordinación mediante callbacks del compositor.
+
+El agente periódico de catálogo de feria lee el inventario UniFi por sitio. `changes.fair_catalog` guarda la lectura inicial y los hallazgos del ámbito. Publicar un hallazgo requiere confirmación administrativa y vuelve a verificar el SSID antes de delegar en `networks.service`. [Flujo de catálogo y cierre](carga-csv.md#catálogo-de-mi-red).
 
 ## Auditoría unificada · HU013
 
