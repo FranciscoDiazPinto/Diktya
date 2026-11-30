@@ -6,6 +6,7 @@ import logging
 import re
 import secrets
 from functools import lru_cache
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -205,6 +206,7 @@ class Settings(BaseSettings):
     unifi_site: Optional[str] = None  # UUID o internalReference; opcional con un solo sitio
     unifi_verify_tls: bool = True
     unifi_ca_bundle: Optional[str] = None
+    unifi_tls_server_name: str | None = None
     unifi_timeout_seconds: float = Field(10.0, gt=0)
     unifi_connect_timeout_seconds: float = Field(3.0, gt=0)
 
@@ -219,6 +221,7 @@ class Settings(BaseSettings):
         "unifi_write_api_key",
         "unifi_site",
         "unifi_ca_bundle",
+        "unifi_tls_server_name",
         "ticket_criticality_rules_json",
         "ticket_attention_minutes_json",
         "smtp_host",
@@ -256,6 +259,20 @@ class Settings(BaseSettings):
         for name, url in (("OPNSENSE_BASE_URL", self.opnsense_base_url), ("UNIFI_BASE_URL", self.unifi_base_url)):
             if url is not None and not url.lower().startswith(("http://", "https://")):
                 raise ValueError(f"{name} debe empezar con http:// o https://")
+        if self.unifi_tls_server_name is not None:
+            url = urlsplit(self.unifi_base_url or "")
+            try:
+                ip_address(url.hostname or "")
+            except ValueError:
+                raise ValueError("UNIFI_TLS_SERVER_NAME requiere una IP en UNIFI_BASE_URL") from None
+            if (self.unifi_transport != "direct" or url.scheme != "https" or not self.unifi_verify_tls
+                    or url.username is not None or url.password is not None):
+                raise ValueError("UNIFI_TLS_SERVER_NAME requiere transporte directo HTTPS y verificación TLS activa")
+            label = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+            if len(self.unifi_tls_server_name) > 253 or not re.fullmatch(
+                rf"{label}(?:\.{label})+", self.unifi_tls_server_name
+            ):
+                raise ValueError("UNIFI_TLS_SERVER_NAME debe ser un nombre DNS válido")
         return self
 
     # SQLite compartido por workers en este equipo, separado de datos de negocio.

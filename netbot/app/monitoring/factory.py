@@ -69,6 +69,7 @@ def build_unifi_source(settings: Settings) -> InfrastructureSource | None:
                        console_id=settings.unifi_console_id),
         settings.unifi_api_key,
         verify=_tls_verify("UNIFI", settings.unifi_verify_tls, settings.unifi_ca_bundle),
+        tls_server_name=settings.unifi_tls_server_name,
         timeout=settings.unifi_timeout_seconds,
         connect_timeout=settings.unifi_connect_timeout_seconds,
     )

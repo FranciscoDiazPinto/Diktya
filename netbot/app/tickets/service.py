@@ -238,11 +238,14 @@ def ticket_detail(db: Session, user: User, ticket_id: int) -> TicketDetail:
     events = db.scalars(select(TicketEvent).where(TicketEvent.ticket_id == ticket_id).order_by(TicketEvent.id)).all()
     permissions = effective_permissions(user)
     deliveries = []
-    if Permission.TICKETS_MANAGE in permissions or Permission.TICKETS_MANAGE_ASSIGNED in permissions:
+    can_manage = bool({Permission.TICKETS_MANAGE, Permission.TICKETS_MANAGE_ASSIGNED} & permissions)
+    if can_manage:
         rows = db.scalars(select(Notification).where(Notification.ticket_id == ticket_id).order_by(Notification.id))
         deliveries = [DeliveryRead.model_validate(row) for row in rows]
-    return TicketDetail(**TicketRead.model_validate(ticket).model_dump(), deliveries=deliveries,
-                        events=[TicketEventRead.model_validate(event) for event in events])
+    history = [TicketEventRead.model_validate(event) for event in events]
+    if not can_manage:
+        history = [event.model_copy(update={"actor_id": None}) for event in history]
+    return TicketDetail(**TicketRead.model_validate(ticket).model_dump(), deliveries=deliveries, events=history)
 
 
 def list_ticket_summaries(db: Session, user: User, network_ids: set[int]) -> list[dict]:

@@ -175,6 +175,8 @@ def test_openrouter_timeout_has_its_own_message():
     with pytest.raises(ChatProviderUnavailable) as caught:
         asyncio.run(provider.complete(messages=[{"role": "user", "content": "x"}], tools=[]))
     assert caught.value.reason == "timeout" and "tardó demasiado" in caught.value.public_message
+    health = asyncio.run(provider.health())
+    assert health.status == "timeout" and "tardó demasiado" in health.detail
 
 
 def test_health_endpoint_requires_monitoring_permission_and_hides_secrets(client, admin_user, viewer_user, login):

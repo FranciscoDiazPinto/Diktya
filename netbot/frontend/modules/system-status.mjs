@@ -2,21 +2,27 @@
 const AGENTS = {monitoring: 'Monitoreo de red', tickets: 'Tickets y notificaciones', changes: 'Ejecución de cambios',
   housekeeping: 'Limpieza periódica'};
 const STATES = {ok: 'Operativo', failed: 'Con errores', stalled: 'Sin informar', stopped: 'Detenido', starting: 'Iniciando'};
+const LLM_STATES = {
+  ok: 'Conectado',
+  not_configured: 'Sin configurar',
+  unauthorized: 'Credencial rechazada',
+  rate_limited: 'Límite alcanzado',
+  timeout: 'Tiempo de espera agotado',
+  unavailable: 'No disponible',
+};
 const REFRESH_MS = 30000;
 
 export function createSystemStatus({document, window, state, api, textNode}) {
   const $ = id => document.querySelector('#' + id);
-  let allowed = false, generation = 0, timer = null;
+  let allowed = false, generation = 0, timer = null, pending = null;
   const current = (session, version) => allowed && session === state.session && version === generation;
   const time = value => value ? new Date(value).toLocaleString('es-CL') : '—';
   function reset() {
-    generation += 1; allowed = false;
+    generation += 1; allowed = false; pending = null;
     if (timer !== null) { window.clearInterval(timer); timer = null; }
     $('agents-body').replaceChildren(); $('llm-health').textContent = ''; $('system-status').textContent = '';
   }
-  async function refresh() {
-    if (!allowed) return;
-    const session = state.session, version = generation;
+  async function refreshAgents(session, version) {
     try {
       const agents = await api.authedRequest('/api/v1/agents/status');
       if (!current(session, version)) return;
@@ -32,13 +38,33 @@ export function createSystemStatus({document, window, state, api, textNode}) {
       $('system-status').textContent = !changes || ['stopped', 'stalled'].includes(changes.status)
         ? 'El ejecutor de cambios no está activo: las aprobaciones quedan en espera hasta que se inicie.' : '';
     } catch (error) { if (current(session, version)) $('system-status').textContent = error.message; }
+  }
+
+  async function refreshProvider(session, version) {
     try {
       const health = await api.authedRequest('/api/v1/chat/health');
-      if (current(session, version)) $('llm-health').textContent = `${health.provider}${health.model ? ' · ' + health.model : ''}: ${health.detail}`;
-    } catch (error) { if (current(session, version)) $('llm-health').textContent = error.message; }
+      if (!current(session, version)) return;
+      const identity = [health.provider, health.model].filter(Boolean).join(' · ');
+      const status = LLM_STATES[health.status] || LLM_STATES.unavailable;
+      $('llm-health').textContent = [identity, status, health.detail].filter(Boolean).join(' · ');
+    } catch {
+      if (current(session, version)) {
+        $('llm-health').textContent = 'No se pudo consultar el estado del proveedor de IA en Netbot.';
+      }
+    }
   }
+
+  function refresh() {
+    if (!allowed) return;
+    if (pending) return pending;
+    const session = state.session, version = generation;
+    pending = Promise.all([refreshAgents(session, version), refreshProvider(session, version)])
+      .finally(() => { if (current(session, version)) pending = null; });
+    return pending;
+  }
+
   async function configureUser(user) {
-    if (!user.permissions?.includes('monitoring:read')) return;
+    if (allowed || !user.permissions?.includes('monitoring:read')) return;
     allowed = true; timer = window.setInterval(refresh, REFRESH_MS);
     await refresh();
   }

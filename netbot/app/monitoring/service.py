@@ -12,7 +12,7 @@
 import asyncio
 import logging
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -33,8 +33,9 @@ from .schemas import (
     MonitoringStatus,
     SystemMetrics,
     VlanInventoryItem,
+    VlanTrafficRead,
     TrafficRatePoint,
-    AccessPointMetrics, AccessPointPage,
+    AccessPointMetrics, AccessPointPage, AccessPointState,
 )
 
 logger = logging.getLogger("netbot.monitoring.service")
@@ -104,6 +105,32 @@ class MonitoringService:
     async def get_vlan_inventory(self) -> MonitoringResponse[list[VlanInventoryItem]]:
         return await self._cached("vlans", self._provider.get_vlan_inventory)
 
+    async def get_vlan_traffic(self) -> list[VlanTrafficRead]:
+        vlans, metrics = await asyncio.gather(self.get_vlan_inventory(), self.get_interfaces())
+        if (vlans.source != "opnsense" or metrics.source != "opnsense"
+                or vlans.stale or metrics.stale or vlans.data is None or metrics.data is None):
+            return []
+
+        matches: dict[str, InterfaceMetrics | None] = {}
+        for interface in metrics.data:
+            matches[interface.name] = None if interface.name in matches else interface
+
+        vlan_interfaces = Counter(vlan.interface_name for vlan in vlans.data)
+        rows = []
+        for vlan in vlans.data:
+            interface = matches.get(vlan.interface_name)
+            if interface is None or vlan_interfaces[vlan.interface_name] != 1:
+                continue
+            traffic = interface.traffic
+            total = None
+            if traffic and traffic.bytes_in is not None and traffic.bytes_out is not None:
+                total = traffic.bytes_in + traffic.bytes_out
+            rows.append(VlanTrafficRead(
+                interface_key=f"{vlan.parent_interface}:{vlan.tag}",
+                link_status=interface.status, total_bytes=total,
+            ))
+        return rows
+
     async def get_firewall_stats(self) -> MonitoringResponse[FirewallStatistics]:
         if self._noc is not None:
             return await self._cached("noc.firewall", self._noc.firewall, source="noc")
@@ -128,11 +155,21 @@ class MonitoringService:
                 issues=[CollectionIssue(component="unifi",kind=IssueKind.CONFIGURATION,message="Monitoreo UniFi no configurado.")])
         return await self._cached("unifi.access_points", self._access_points.collect, source=self._access_points.source)
 
-    async def get_access_point_page(self, limit=50, offset=0) -> MonitoringResponse[AccessPointPage]:
+    async def get_access_point_page(
+        self, limit=50, offset=0, *, state: AccessPointState | None = None, q: str = "",
+    ) -> MonitoringResponse[AccessPointPage]:
         response = await self.get_access_points()
-        page = None if response.data is None else AccessPointPage(items=response.data[offset:offset+limit],
-            total_count=len(response.data),offset=offset,limit=limit)
-        return response.model_copy(update={"data":page})
+        if response.data is None:
+            return response.model_copy(update={"data": None})
+        term = q.strip().casefold()
+        matches = [
+            ap for ap in response.data
+            if (state is None or ap.state == state)
+            and (not term or term in ap.name.casefold() or term in (ap.model or "").casefold())
+        ]
+        page = AccessPointPage(items=matches[offset:offset + limit],
+                               total_count=len(matches), offset=offset, limit=limit)
+        return response.model_copy(update={"data": page})
 
     # ------------------------------------------------------------------ #
     # Historial de tráfico

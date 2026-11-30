@@ -111,7 +111,7 @@ Para un despliegue: detener API y todos los workers → `alembic upgrade head` �
 | csv-imports.mjs | Archivo, vista previa, selección, recuperación y confirmación explícita de reservas por CSV. |
 | change-plans.mjs | Cambio de VLAN y reinicio: propuesta, impacto, confirmación, seguimiento y conciliación administrativa. |
 | users.mjs / account.mjs | Administración de usuarios y roles; cambio de la contraseña propia. |
-| system-status.mjs | Estado de los agentes y del proveedor de IA. |
+| system-status.mjs | Estado de los agentes y del proveedor de IA. Las consultas se ejecutan en paralelo y las actualizaciones concurrentes comparten una sola comprobación. |
 | dom.mjs / format.mjs | Utilidades de vista y formato, sin reglas de permisos. |
 
 Solo identidad y época de sesión se comparten. Cada controlador conserva su estado; callbacks explícitos conectan acciones del chat con soporte, tickets o reservas. No importar dashboard desde una funcionalidad ni agregar variables globales para comunicar módulos.
@@ -149,7 +149,7 @@ El inventario, alertas, disponibilidad y planos se implementan en `monitoring.in
 
 `providers.access_points.AccessPointAdapter` reutiliza el inventario normalizado UniFi para DTO mínimos por red, con sitio resuelto y estado explícito. No recolecta estadísticas ni presume heartbeat. `networks.telemetry` filtra por vinculación sitio/AP de la migración 009 y reautoriza tras las esperas. `MonitoringResponse.stale` identifica lecturas anteriores en la retención acotada; cambios y diagnósticos rechazan datos vencidos.
 
-`frontend/src/hooks/useNavigation.jsx` controla las rutas por hash; cada controlador mantiene su estado privado. Resumen contiene dashboard y chat; inventario, alertas, redes, planos y demás módulos tienen vistas independientes. `inventory.mjs` y `notifications.mjs` conservan sus contratos y reciben coordinación mediante callbacks del compositor.
+`frontend/src/hooks/useNavigation.jsx` controla las rutas por hash; cada controlador mantiene su estado privado. El menú separa Chat, Cambios de red y Carga CSV y Excel. Monitoreo agrupa el resumen, el inventario, las alertas y las otras vistas de consulta autorizadas. Cada vista conserva su ruta por hash. Cambios de red y Carga CSV y Excel comparten el controlador de planes y el formulario montado, con controles visibles según la ruta. `inventory.mjs` y `notifications.mjs` conservan sus contratos y reciben coordinación mediante callbacks del compositor.
 
 El agente periódico de catálogo de feria lee el inventario UniFi por sitio. `changes.fair_catalog` guarda la lectura inicial y los hallazgos del ámbito. Publicar un hallazgo requiere confirmación administrativa y vuelve a verificar el SSID antes de delegar en `networks.service`. [Flujo de catálogo y cierre](carga-csv.md#catálogo-de-mi-red).
 
@@ -161,7 +161,7 @@ El agente periódico de catálogo de feria lee el inventario UniFi por sitio. `c
 
 Cada módulo ofrece `audit_queries.py` con su proyección de metadatos. Se excluyen deliberadamente JSON de detalles, notas/evidencias de tickets, filas/resultados de CSV, secretos, contactos y conversaciones. `actor_id=null` significa sistema o identidad no determinada; no permite distinguir ambos sin datos históricos adicionales. El permiso `audit:read` pertenece solo a admin y también se comprueba desde el servicio sin HTTP. No requiere migración.
 
-Reservas muestran creación/liberación; planes y cargas muestran creación/confirmación y una fila `snapshot=true` con su estado actual. La fecha de esa instantánea es la creación del plan: **no** acredita cuándo se ejecutó. La ejecución sí queda como evento inmutable en la proyección `auth` (ver la sección siguiente). `GET /api/v1/audit/mine` entrega a quien tiene `changes:request` únicamente sus propias acciones; el actor no se acepta desde la solicitud y la exportación sigue reservada a `audit:read`.
+Reservas muestran creación/liberación; planes y cargas muestran creación/confirmación y una fila `snapshot=true` con su estado actual. La fecha de esa instantánea es la creación del plan: **no** acredita cuándo se ejecutó. La ejecución queda como evento inmutable en la proyección `auth`. Los eventos operativos de altas, cambios de VLAN, lotes, reinicios, ámbitos de feria y redes incluyen el tipo e identificador del recurso cuando el evento original lo registró. La respuesta y el CSV exponen estos identificadores sin incluir el JSON de detalles. `GET /api/v1/audit/mine` entrega a quien tiene `changes:request` únicamente sus propias acciones; el actor no se acepta desde la solicitud y la exportación sigue reservada a `audit:read`.
 
 El chat de invitados devuelve un estado conversacional validado por el backend (`needs_information`, `answered`, `closed`). El modelo no puede emitir cierre; una intención explícita del usuario activa la confirmación de limpieza en la interfaz. Los estados y el historial permanecen en memoria y caducan juntos. Ver el [flujo de atención](atencion-invitados.md).
 

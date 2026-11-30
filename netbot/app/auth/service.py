@@ -167,7 +167,7 @@ def _ensure_admin_remains(db: Session, user: User, active: bool, roles: list[Rol
     if user.is_active and "admin" in current and "cliente" not in current and (not active or "admin" not in proposed):
         others = db.scalar(_active_admin_ids().where(User.id != user.id).limit(1))
         if not others:
-            raise Conflict("Debe permanecer al menos un administrador activo.")
+            raise Conflict("Debe permanecer al menos un administrador activo.", field="is_active" if not active else "roles")
 
 
 def _roles(db: Session, names: list[str]) -> list[Role]:

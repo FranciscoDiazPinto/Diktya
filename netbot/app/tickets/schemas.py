@@ -1,8 +1,8 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.networks.support_schemas import NetworkStatus
 
 TicketState = Literal["open", "in_progress", "resolved", "closed"]
@@ -88,6 +88,12 @@ class TicketEventRead(BaseModel):
     status: TicketState
     note: str
     created_at: datetime
+    actor_id: int | None = None
+
+    @field_validator("created_at")
+    @classmethod
+    def event_time_utc(cls, value: datetime) -> datetime:
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 class DeliveryRead(BaseModel):

@@ -6,6 +6,7 @@ export function createTickets({ document, Option, crypto, state, api, chatMessag
   const ticketsPanel = $('#tickets-panel'), ticketsList = $('#tickets-list');
   let ticketsGeneration = 0, ticketRequest = null, manualRequest = null;
   const STATUS_LABELS = { open: 'Abierto', in_progress: 'En progreso', resolved: 'Resuelto', closed: 'Cerrado' };
+  const EVENT_LABELS = { assignment: 'Asignación', comment: 'Comentario', criticality: 'Criticidad', status: 'Estado', escalation: 'Escalamiento' };
   const CRITICALITY_LABELS = { baja: 'Baja', media: 'Media', alta: 'Alta', critica: 'Crítica' };
   const CRITICALITY_TONE = { baja: 'off', media: 'warn', alta: 'block', critica: 'block' };
   const canManage = () => state.user.permissions.some((p) => ['tickets:manage', 'tickets:manage:assigned'].includes(p));
@@ -167,18 +168,28 @@ export function createTickets({ document, Option, crypto, state, api, chatMessag
         card.append(textNode('h3', `#${ticket.id} · ${ticket.summary}`), meta, textNode('p', ticketOrigin(ticket)), textNode('p', ticket.description));
         if (ticket.device_name) card.append(textNode('p', `Dispositivo: ${ticket.device_name}`));
         if (ticket.evidence) card.append(textNode('p', `Evidencia: alerta #${ticket.evidence.alert_id ?? '–'} de ${ticket.evidence.source}, detectada ${new Date(ticket.evidence.detected_at).toLocaleString('es-CL')}`));
+        if (canManage() && ticket.assignee_id != null) card.append(textNode('p',
+          ticket.assignee_id === state.user.id ? 'Asignado a ti' : `Asignado al usuario #${ticket.assignee_id}`));
         if (ticket.resolution) card.append(textNode('p', `Resolución: ${ticket.resolution}`));
         if (ticket.escalations) card.append(textNode('p', `Escalado ${ticket.escalations} vez/veces por falta de atención`));
         if (ticket.network_snapshot) card.append(textNode('p', `Comprobación al crear el ticket (${new Date(ticket.network_snapshot.checked_at).toLocaleString('es-CL')}): ${ticket.network_snapshot.simulated ? 'DEMOSTRACIÓN · ' : ''}${ticket.network_snapshot.summary}`));
         const detail = textNode('button', 'Ver seguimiento');
         detail.type = 'button';
         const history = document.createElement('div');
+        history.setAttribute('aria-live', 'polite');
         detail.addEventListener('click', async () => {
           if (session !== state.session || generation !== ticketsGeneration) return;
           try {
             const data = await authedRequest(`/api/v1/tickets/${ticket.id}`);
             if (session !== state.session || generation !== ticketsGeneration) return;
-            history.replaceChildren(...data.events.map((e) => textNode('p', `${new Date(e.created_at).toLocaleString('es-CL')} · ${STATUS_LABELS[e.status]} · ${e.note}`)));
+            const entries = data.events.map((event) => {
+              const actor = canManage() ? (event.actor_id == null ? ' · Sistema' : ` · Usuario #${event.actor_id}`) : '';
+              const time = new Date(event.created_at).toLocaleString('es-CL');
+              const kind = EVENT_LABELS[event.kind] || 'Seguimiento';
+              return textNode('p', `${time} · ${kind} · ${STATUS_LABELS[event.status] || event.status}${actor} · ${event.note}`);
+            });
+            history.replaceChildren(...(entries.length ? entries : [textNode('p', 'Sin eventos de seguimiento.')]));
+
           } catch (error) { if (session === state.session && generation === ticketsGeneration) history.textContent = error.message; }
         });
         card.append(detail, history);
@@ -198,12 +209,26 @@ export function createTickets({ document, Option, crypto, state, api, chatMessag
           const submit = textNode('button', 'Actualizar estado');
           submit.type = 'submit';
           const feedback = textNode('p', '');
+          feedback.id = `ticket-${ticket.id}-update-feedback`;
+          feedback.setAttribute('role', 'status');
+          note.setAttribute('aria-describedby', feedback.id);
+          note.addEventListener('input', () => {
+            note.setAttribute('aria-invalid', 'false');
+            feedback.textContent = '';
+          });
           form.addEventListener('submit', async (event) => {
             event.preventDefault();
-            if (session !== state.session || generation !== ticketsGeneration) return;
+            if (session !== state.session || generation !== ticketsGeneration || submit.disabled) return;
+            const message = note.value.trim();
+            if (!message || (select.value === 'closed' && message.length < 5)) {
+              feedback.textContent = select.value === 'closed' ? 'Indica un motivo de al menos 5 caracteres para cerrar.' : 'Escribe una nota de seguimiento.';
+              note.setAttribute('aria-invalid', 'true');
+              note.focus();
+              return;
+            }
             submit.disabled = true;
             try {
-              await authedRequest(`/api/v1/tickets/${ticket.id}`, { method: 'PATCH', body: JSON.stringify({ status: select.value, version: ticket.version, note: note.value }) });
+              await authedRequest(`/api/v1/tickets/${ticket.id}`, { method: 'PATCH', body: JSON.stringify({ status: select.value, version: ticket.version, note: message }) });
               if (session === state.session) refreshTickets();
             } catch (error) { if (session === state.session) { feedback.textContent = error.message; submit.disabled = false; } }
           });

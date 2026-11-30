@@ -81,3 +81,20 @@ async def test_unconfigured_sources_report_what_is_missing_without_fake_data():
 def test_unifi_url_must_be_http():
     with pytest.raises(ValidationError):
         settings(unifi_base_url="console.local")
+
+
+def test_unifi_tls_name_accepts_a_verified_direct_ip():
+    config = settings(unifi_base_url="https://192.0.2.1", unifi_tls_server_name="console.example")
+    assert config.unifi_tls_server_name == "console.example"
+
+
+@pytest.mark.parametrize("override", [
+    {"unifi_transport": "connector"},
+    {"unifi_verify_tls": False},
+    {"unifi_base_url": "http://127.0.0.1"},
+    {"unifi_base_url": "https://console.example"},
+    {"unifi_tls_server_name": "console.example:443"},
+])
+def test_unifi_tls_name_rejects_an_incompatible_transport_or_name(override):
+    with pytest.raises(ValidationError, match="UNIFI_TLS_SERVER_NAME"):
+        settings(**({"unifi_base_url": "https://192.0.2.1", "unifi_tls_server_name": "console.example"} | override))

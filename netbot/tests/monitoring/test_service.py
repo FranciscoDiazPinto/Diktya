@@ -133,3 +133,35 @@ async def test_events_filter_and_limit_reuse_one_fetch():
     assert len(everything.data) == 10
     assert len(blocks.data) == 3 and all(e.action == FirewallAction.BLOCK for e in blocks.data)
     assert provider.calls == 1
+
+
+async def test_vlan_traffic_matches_only_unique_configured_interfaces():
+    from app.monitoring.schemas import InterfaceMetrics, InterfaceTraffic, VlanInventoryItem
+
+    class Provider(StubProvider):
+        source = "opnsense"
+
+        async def get_interface_metrics(self):
+            return CollectionResult([
+                InterfaceMetrics(interface_id="opt1", name="vlan01", status="up",
+                                 traffic=InterfaceTraffic(bytes_in=0, bytes_out=0)),
+                InterfaceMetrics(interface_id="opt2", name="vlan02", status="down",
+                                 traffic=InterfaceTraffic(bytes_in=900)),
+                InterfaceMetrics(interface_id="opt3", name="alias", status="up",
+                                 traffic=InterfaceTraffic(bytes_in=2, bytes_out=2)),
+            ])
+
+        async def get_vlan_inventory(self):
+            return CollectionResult([
+                VlanInventoryItem(parent_interface="igc1", tag=20, interface_name="vlan01"),
+                VlanInventoryItem(parent_interface="igc2", tag=20, interface_name="vlan02"),
+                VlanInventoryItem(parent_interface="igc1", tag=21, interface_name="alias"),
+                VlanInventoryItem(parent_interface="igc2", tag=21, interface_name="alias"),
+                VlanInventoryItem(parent_interface="igc1", tag=23, interface_name="unassigned"),
+            ])
+
+    rows = await MonitoringService(Provider()).get_vlan_traffic()
+    assert [(row.interface_key, row.link_status, row.total_bytes) for row in rows] == [
+        ("igc1:20", "up", 0),
+        ("igc2:20", "down", None),
+    ]

@@ -6,11 +6,11 @@ import {createSystemStatus} from '../modules/system-status.mjs';
 import {createAudit} from '../modules/audit.mjs';
 
 class Element {
-  constructor(){this.value='';this.children=[];this.events={};this.textContent='';this.checked=false;}
+  constructor(){this.value='';this.children=[];this.events={};this.textContent='';this.checked=false;this.validity={valid:true};}
   addEventListener(name,fn){this.events[name]=fn;}
   append(...nodes){this.children.push(...nodes);}
   replaceChildren(...nodes){this.children=nodes;}
-  click(){} remove(){} focus(){}
+  click(){} remove(){} focus(){} setAttribute(){}
   get text(){return [this.textContent,...this.children.map(child=>child.text)].join(' ');}
 }
 function harness(request) {
@@ -35,7 +35,7 @@ test('create, edit, deactivate and unlock use the administrative API and render 
   const row=h.$('users-body').children[0];
   assert.equal(row.children[1].textContent,'<i>Tec</i>');assert.equal(row.children[1].innerHTML,undefined);
   await h.$('user-form').events.submit({preventDefault(){}});
-  assert.match(h.$('users-status').textContent,/contraseña temporal/);
+  assert.match(h.$('user-password-error').textContent,/contraseña temporal/);
   h.$('user-email').value=' nuevo@example.com ';h.$('user-password').value='clave-temporal-segura';
   await h.$('user-form').events.submit({preventDefault(){}});
   assert.deepEqual(h.calls.find(c=>c.method==='POST').body,{email:'nuevo@example.com',password:'clave-temporal-segura',full_name:null,roles:['visor']});
@@ -93,16 +93,47 @@ test('a wrong current password is reported without signing out',async()=>{
 test('system status shows agents and warns when the change executor is not running',async()=>{
   const agents=[{agent_id:'monitoring',status:'ok',last_success_at:'2026-11-13T12:00:00Z',consecutive_failures:0},
     {agent_id:'tickets',status:'failed',last_success_at:null,consecutive_failures:3,last_error:'OSError',last_error_at:'2026-11-13T12:00:00Z'}];
-  const h=harness(async path=>path.endsWith('/status')?agents:{provider:'anthropic',model:'claude-opus-5-5',detail:'Conexión verificada.'});
+  const h=harness(async path=>path.endsWith('/status')?agents:{provider:'anthropic',model:'claude-opus-5-5',status:'ok',detail:'Conexión verificada.'});
   const system=createSystemStatus(h);system.reset();
   await system.configureUser({permissions:['chat:use']});assert.equal(h.calls.length,0);
   await system.configureUser({permissions:['monitoring:read']});
   assert.equal(h.$('agents-body').children.length,2);
   assert.match(h.$('agents-body').children[1].text,/Con errores.*OSError/);
   assert.match(h.$('system-status').textContent,/ejecutor de cambios no está activo/);
-  assert.equal(h.$('llm-health').textContent,'anthropic · claude-opus-5-5: Conexión verificada.');
+  assert.equal(h.$('llm-health').textContent,'anthropic · claude-opus-5-5 · Conectado · Conexión verificada.');
   system.reset();assert.equal(h.timers[0].cleared,true);assert.equal(h.$('agents-body').children.length,0);
 });
+
+test('provider status is available before agents finish and concurrent refreshes share the read', async () => {
+  let completeAgents;
+  const agents = new Promise(resolve => { completeAgents = resolve; });
+  const h = harness(path => path.endsWith('/status') ? agents : {
+    provider: 'openrouter', status: 'timeout', detail: 'El proveedor tardó demasiado.',
+  });
+  const system = createSystemStatus(h);
+  const ready = system.configureUser({permissions: ['monitoring:read']});
+  const first = system.refresh();
+  assert.equal(system.refresh(), first);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(h.$('llm-health').textContent, /Tiempo de espera agotado/);
+  assert.equal(h.calls.length, 2);
+  completeAgents([]);
+  await ready;
+});
+
+for (const [status, label] of [
+  ['not_configured', 'Sin configurar'],
+  ['unauthorized', 'Credencial rechazada'],
+  ['rate_limited', 'Límite alcanzado'],
+]) {
+  test(`provider status identifies ${status}`, async () => {
+    const h = harness(path => path.endsWith('/status') ? [] : {
+      provider: 'anthropic', status, detail: 'Diagnóstico público.',
+    });
+    await createSystemStatus(h).configureUser({permissions: ['monitoring:read']});
+    assert.equal(h.$('llm-health').textContent, `anthropic · ${label} · Diagnóstico público.`);
+  });
+}
 
 test('technician audit reads only /audit/mine and cannot export',async()=>{
   const h=harness(async()=>({items:[],total:0}));const audit=createAudit(h);

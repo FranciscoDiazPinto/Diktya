@@ -89,11 +89,11 @@ export function mountFeatures(root, runtime, navigate) {
       if (session === state.session) support.setNetworks(networks);
     },
     onOpenPlans: () =>
-      navigation.currentView === "overview" &&
+      navigation.currentView === "chat" &&
       navigation.navigate("provisioning"),
   });
   const openProvisioning = () =>
-    navigation.currentView === "overview" &&
+    navigation.currentView === "chat" &&
     navigation.navigate("provisioning");
   const changePlans = createChangePlans({
     document,
@@ -191,6 +191,7 @@ export function mountFeatures(root, runtime, navigate) {
   scope.finishMount();
   return {
     support,
+    setWirelessVisible: inventory.setWirelessVisible,
     dispose() {
       scope.dispose();
       for (const feature of features) feature.reset();

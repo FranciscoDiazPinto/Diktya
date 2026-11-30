@@ -153,7 +153,7 @@ it("hides the mobile disclosure, restores focus on Escape and keeps route hashes
   const { unmount } = render(<Workspace runtime={value} />);
   await act(async () => {});
   const menu = screen.getByRole("button", { name: "Abrir navegación" });
-  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(screen.queryByRole("navigation", {name: "Navegación principal"})).toBeNull();
   fireEvent.click(menu);
   expect(
     screen.getByRole("button", { name: "Cerrar navegación" }),
@@ -161,10 +161,10 @@ it("hides the mobile disclosure, restores focus on Escape and keeps route hashes
   fireEvent.keyDown(document.activeElement, { key: "Escape" });
   expect(menu).toHaveFocus();
   expect(menu).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(screen.queryByRole("navigation", {name: "Navegación principal"})).toBeNull();
   fireEvent.click(menu);
   fireEvent.click(
-    within(screen.getByRole("navigation")).getByText("Interfaces"),
+    within(screen.getByRole("navigation", {name: "Vistas de monitoreo"})).getByText("Interfaces"),
   );
   expect(location.hash).toBe("#interfaces");
   expect(document.title).toBe("Interfaces | Netbot");
@@ -186,16 +186,16 @@ it("hides the mobile disclosure, restores focus on Escape and keeps route hashes
     media.matches = false;
     media.addEventListener.mock.calls[0][1]();
   });
-  expect(screen.getByRole("navigation")).toBeVisible();
+  expect(screen.getByRole("navigation", {name: "Navegación principal"})).toBeVisible();
   expect(
-    within(screen.getByRole("navigation")).getByText("Interfaces"),
+    within(screen.getByRole("navigation", {name: "Navegación principal"})).getByText("Monitoreo"),
   ).toHaveFocus();
   act(() => {
     media.matches = true;
     media.addEventListener.mock.calls[0][1]();
   });
   expect(menu).toHaveFocus();
-  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(screen.queryByRole("navigation", {name: "Navegación principal"})).toBeNull();
   unmount();
 });
 

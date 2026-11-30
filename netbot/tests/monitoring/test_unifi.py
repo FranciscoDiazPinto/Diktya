@@ -155,3 +155,22 @@ def test_transport_urls_follow_the_official_servers():
     assert unifi_base_url(transport="direct", base_url="https://c.test/", console_id=None) == "https://c.test"
     assert unifi_base_url(transport="connector", base_url=None, console_id="abc") == \
         "https://api.ui.com/v1/connector/consoles/abc"
+
+
+@pytest.mark.asyncio
+async def test_unifi_direct_ip_uses_certificate_name_for_https_identity():
+    async def handler(request):
+        assert request.url.host == "192.0.2.1"
+        assert request.headers["Host"] == "console.example:8443"
+        assert request.extensions["sni_hostname"] == "console.example"
+        assert request.url.path == ROOT + "/info"
+        return httpx.Response(200, json={"applicationVersion": "10.6.106"})
+
+    client = UnifiClient(
+        "https://192.0.2.1:8443", SecretStr("test-key"),
+        tls_server_name="console.example", transport=httpx.MockTransport(handler),
+    )
+    try:
+        assert (await client.get_json("/info"))["applicationVersion"] == "10.6.106"
+    finally:
+        await client.aclose()

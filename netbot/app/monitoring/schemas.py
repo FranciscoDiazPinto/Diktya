@@ -315,6 +315,13 @@ class VlanRead(OrmModel):
     tag: int
     enabled: bool | None
     stale: bool = False
+    interface_key: str | None = None
+
+
+class VlanTrafficRead(NetbotModel):
+    interface_key: str
+    link_status: LinkStatus
+    total_bytes: int | None = Field(None, ge=0)
 
 
 class SsidRead(OrmModel):

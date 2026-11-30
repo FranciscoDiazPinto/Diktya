@@ -66,6 +66,7 @@ def test_last_active_admin_cannot_be_disabled_or_demoted(client, db_session, adm
     _, headers = login(admin_user.email, 'admin-password')
     response = client.patch(f'/admin/users/{admin_user.id}', headers=headers, json=mutation)
     assert response.status_code == 409
+    assert set(response.json()['errors']) == set(mutation)
     db_session.refresh(admin_user)
     assert admin_user.is_active and [r.name for r in admin_user.roles] == ['admin']
     assert not rows(db_session, 'user.updated')

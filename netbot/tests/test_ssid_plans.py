@@ -624,3 +624,34 @@ def test_fair_catalog_baselines_and_reviews_external_ssids(client, db_session, s
     status = client.get(url, headers=x.admin).json()
     assert status['status'] == 'closed'
     assert status['candidates'] == [candidate]
+
+
+@pytest.mark.parametrize(('method', 'suffix', 'body'), [
+    ('GET', 'closure-preview', None),
+    ('POST', 'closure-confirm', {'revision': '1' * 64}),
+    ('POST', 'successor', {'revision': '1' * 64, 'name': 'Siguiente', 'event_name': 'Otro evento'}),
+    ('GET', 'catalog', None),
+    ('POST', 'catalog/start', {'ends_at': '2030-01-02T00:00:00Z'}),
+    ('POST', 'catalog/approve', {'external_id': 'ssid-1', 'ssid': 'Prueba', 'vlan_tag': 20}),
+])
+def test_fair_admin_routes_reject_unauthenticated_and_technical_accounts(client, ssid_setup, method, suffix, body):
+    url = f'/api/v1/changes/wifi-scopes/{ssid_setup.scope}/{suffix}'
+    assert client.request(method, url, json=body).status_code == 401
+    assert client.request(method, url, headers=ssid_setup.headers, json=body).status_code == 403
+
+
+@pytest.mark.parametrize(('method', 'suffix', 'body'), [
+    ('GET', '?scope_id=1', None),
+    ('POST', '/preview', {'scope_id': 1, 'rows': [
+        {'broadcast_id': 'ssid-1', 'network_id': 'network-1', 'purpose': 'Prueba'},
+    ]}),
+    ('GET', '/00000000-0000-0000-0000-000000000001', None),
+    ('POST', '/00000000-0000-0000-0000-000000000001/confirm',
+     {'revision': '1' * 64, 'row_numbers': [1]}),
+    ('POST', '/00000000-0000-0000-0000-000000000001/retry', None),
+])
+def test_vlan_batch_routes_reject_accounts_without_change_permissions(client, viewer_user, login, method, suffix, body):
+    _, headers = login(viewer_user.email, 'viewer-password')
+    url = f'/api/v1/changes/ssid-vlan-batches{suffix}'
+    assert client.request(method, url, json=body).status_code == 401
+    assert client.request(method, url, headers=headers, json=body).status_code == 403

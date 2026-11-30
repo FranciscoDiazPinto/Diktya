@@ -836,3 +836,12 @@ La instancia de demostración usa una base temporal y un usuario visor. Se verif
 Tickets y Google Workspace ya forman parte de la rama de cierre. Se recuperaron de `main` el alta separada de clientes y los avisos de monitoreo ante lecturas parciales o permisos insuficientes. Una cuenta histórica con roles mezclados conserva el perfil de cliente para permisos, chat y Google. El inicio de sesión Google conserva el consumo atómico del desafío de la rama de cierre. Las notificaciones de tickets conservan el aislamiento por red y la reautorización al enviar.
 
 Para la prueba operativa de Google falta configurar el ID web de OAuth y los dominios Workspace autorizados. Los avisos internos de tickets y su ciclo se pueden probar en local. Para acreditar el correo se debe habilitar el envío y probarlo con un destinatario autorizado.
+
+
+### Verificación local de permisos y auditoría
+
+HU003 tiene pruebas HTTP de rechazo por falta de sesión o permisos en el cierre y catálogo de feria y en las operaciones de lotes VLAN. HU013 correlaciona los eventos operativos con los identificadores registrados de planes, lotes, ámbitos y redes, en la API y en el CSV. Se conserva el alcance por actor de la auditoría personal y se omiten los detalles privados. Queda pendiente el cotejo completo con el DoD y la revisión de pares.
+
+HU002 y HU016 cuentan con recorridos locales de validación. En Usuarios se comprobó error por campo y foco en alta y edición. En Tickets se comprobó autoasignación, comentario, rechazo del motivo insuficiente y cierre con historial que identifica fecha y actor para gestión. Se probaron los controladores en Chrome con registros sintéticos y los contratos en las suites de autenticación y tickets. La aceptación formal sigue sujeta a revisión de pares.
+
+HU019 presenta estados diferenciados en Estado del sistema para configuración ausente, credencial rechazada, límite de uso y tiempo de espera. El diagnóstico del proveedor se muestra sin esperar la lectura de agentes. Las pruebas locales simulan las respuestas y cubren actualizaciones concurrentes. La comprobación con el proveedor del despliegue sigue pendiente.

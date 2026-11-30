@@ -75,7 +75,7 @@ El usuario puede reportar un problema aunque falte telemetría. Se guarda una co
 
 - `POST /api/v1/tickets`: crear ticket confirmado.
 - `GET /api/v1/tickets?limit=50&offset=0&network_id=1&status=open`: listar tickets autorizados; filtros opcionales.
-- `GET /api/v1/tickets/{id}`: detalle y seguimiento público.
+- `GET /api/v1/tickets/{id}`: detalle e historial para usuarios autorizados. Cada evento incluye tipo, estado, nota y fecha UTC. Quienes pueden gestionar tickets reciben además el identificador de autor cuando está registrado.
 - `PATCH /api/v1/tickets/{id}`: cambiar estado con nota; solo técnico asignado o admin.
 
 Ejemplo de creación:
@@ -140,7 +140,7 @@ La migración `008_ticket_incidents` agrega columnas a tickets y la tabla `notif
 
 ## Auditoría y migración
 
-El admin puede consultar `GET /admin/networks/{network_id}/support-audit?limit=50&offset=0`. Se registran actor, red, acción y fecha para configuración de soporte, entrega de acceso, creación y cambios de estado de tickets. Las claves no forman parte de la auditoría. El detalle de seguimiento de cada ticket conserva además el actor internamente, estado y nota de cada evento.
+El admin puede consultar `GET /admin/networks/{network_id}/support-audit?limit=50&offset=0`. Se registran actor, red, acción y fecha para configuración de soporte, entrega de acceso, creación y cambios de estado de tickets. Las claves no forman parte de la auditoría. El seguimiento muestra la asignación, los comentarios y los cambios de estado. El cierre exige un motivo de al menos cinco caracteres.
 
 Con el backend detenido, aplicar `alembic upgrade head` antes de arrancar la nueva versión. La migración 004 crea network_support_config, support_audit, tickets y ticket_events. Se verificó upgrade → downgrade a 003 → upgrade en SQLite temporal y generación de DDL PostgreSQL sin conexión; no se aplicó a la base del usuario ni se probó contra hardware real.
 

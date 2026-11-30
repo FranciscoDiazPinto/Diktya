@@ -323,6 +323,11 @@ def test_assign_comment_filters_and_history(client, team):
     assert len(client.get(BASE, params={"status": "open"}, headers=team["tech"]).json()) == 2
     detail = client.get(path, headers=team["tech"]).json()
     assert [e["kind"] for e in detail["events"]] == ["status", "assignment", "comment"]
+    assert [e["actor_id"] for e in detail["events"]] == [me, me, me]
+    assert all(e["created_at"].endswith("Z") for e in detail["events"])
+    supervisor = client.get(path, headers=team["visor"]).json()
+    assert [e["actor_id"] for e in supervisor["events"]] == [None, None, None]
+
 
 
 def test_adjusting_criticality_clears_review_and_needs_reason(client, db_session, team):

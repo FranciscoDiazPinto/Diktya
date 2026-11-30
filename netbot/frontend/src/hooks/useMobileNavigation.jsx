@@ -31,7 +31,7 @@ export function useMobileNavigation() {
       (document.activeElement === closeButton.current ||
         document.activeElement === trigger.current)
     ) {
-      sidebar.current?.querySelector('[aria-current="page"]')?.focus();
+      sidebar.current?.querySelector('[aria-current="page"], [aria-current="location"]')?.focus();
     }
   }, [small]);
   useEffect(() => {

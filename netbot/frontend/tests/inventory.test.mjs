@@ -153,3 +153,43 @@ test('shows no Wi-Fi counts until an inventory source has responded', async () =
     assert.equal(indicator.children[1].textContent, '–');
   }
 });
+
+
+test('wireless filters distinguish disabled, stale, zero and unavailable traffic', async () => {
+  const ui = setup(async (path) => {
+    if (path.endsWith('/vlans/traffic')) return [
+      {interface_key: 'igc1:20', link_status: 'up', total_bytes: 2000},
+      {interface_key: 'igc1:21', link_status: 'down', total_bytes: 0},
+    ];
+    if (path.includes('/vlans?')) return {items: [
+      {name: 'VLAN activa', tag: 20, source: 'opnsense', interface_key: 'igc1:20'},
+      {name: 'VLAN sin tráfico', tag: 21, source: 'opnsense', interface_key: 'igc1:21'},
+      {name: 'VLAN sin contador', tag: 20, source: 'unifi', enabled: true},
+    ], total: 3};
+    if (path.includes('/ssids?')) return {items: [
+      {name: 'WiFi activo', enabled: true}, {name: 'WiFi apagado', enabled: false},
+      {name: 'WiFi anterior', enabled: true, stale: true},
+    ], total: 3};
+    return responses(path);
+  });
+  await ui.controller.configureUser({permissions: ['monitoring:read']});
+  assert.ok(!ui.calls.some(call => call.path.endsWith('/vlans/traffic')));
+  ui.controller.setWirelessVisible(true);
+  await new Promise(resolve => setImmediate(resolve));
+  const filter = (selector, value) => {
+    const control = ui.$(selector);
+    control.value = value;
+    control.events.change();
+  };
+  filter('#ssid-state-filter', 'inactive');
+  assert.match(text(ui.$('#ssids-body')), /WiFi apagado/);
+  assert.doesNotMatch(text(ui.$('#ssids-body')), /WiFi activo|WiFi anterior/);
+  filter('#vlan-traffic-filter', 'low');
+  assert.match(text(ui.$('#vlans-body')), /VLAN sin tráfico.*VLAN activa.*VLAN sin contador/);
+  filter('#vlan-traffic-filter', 'zero');
+  assert.match(text(ui.$('#vlans-body')), /Enlace inactivo.*0 B/);
+  assert.doesNotMatch(text(ui.$('#vlans-body')), /VLAN sin contador/);
+  filter('#vlan-traffic-filter', 'unknown');
+  assert.match(text(ui.$('#vlans-body')), /VLAN sin contador/);
+  assert.doesNotMatch(text(ui.$('#vlans-body')), /VLAN sin tráfico/);
+});

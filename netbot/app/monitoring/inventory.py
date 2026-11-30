@@ -309,7 +309,13 @@ def list_vlans(db: Session, settings: Settings, *, limit: int = 100, offset: int
         .order_by(MonitoredVlan.tag, MonitoredVlan.source)
     rows, total = _page(db, stmt, limit, offset)
     now = _utcnow()
-    return Page(items=[_fresh(VlanRead, row, now, settings) for row in rows], total=total, limit=limit, offset=offset)
+    items = [
+        _fresh(VlanRead, row, now, settings).model_copy(update={
+            "interface_key": row.external_id if row.source == "opnsense" else None,
+        })
+        for row in rows
+    ]
+    return Page(items=items, total=total, limit=limit, offset=offset)
 
 
 def list_ssids(db: Session, settings: Settings, *, limit: int = 100, offset: int = 0) -> Page[SsidRead]:

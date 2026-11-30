@@ -18,6 +18,8 @@ Estado técnico revisado el 30-10-2026 en `feature/epica-001-auth-login`, a part
 
 ## Administración
 
+El formulario de Usuarios presenta los errores de validación y conflicto junto al campo correspondiente. Enfoca el primer campo con error al guardar y conserva el texto de ayuda de contraseña. El rechazo al desactivar o degradar al último administrador se señala en Cuenta activa o Roles.
+
 | Endpoint | Permiso | Comportamiento |
 |---|---|---|
 | `GET /admin/users` | `users:read` | Usuarios sin credenciales. |

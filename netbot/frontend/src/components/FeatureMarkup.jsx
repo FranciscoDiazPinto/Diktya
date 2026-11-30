@@ -395,31 +395,62 @@ export const WirelessMarkup = memo(function WirelessMarkup() {
             <h2>{"SSID y VLAN"}</h2>
           </div>
         </div>
+        <div className="panel-tools">
+          <label htmlFor="ssid-state-filter">Estado SSID</label>
+          <select id="ssid-state-filter">
+            <option value="">Todos</option>
+            <option value="active">Activos</option>
+            <option value="inactive">Inactivos</option>
+            <option value="unknown">Sin estado vigente</option>
+          </select>
+        </div>
         <div className="table-wrap">
           <table className="data-table">
+            <caption className="visually-hidden">SSID del inventario</caption>
             <thead>
               <tr>
-                <th>{"SSID"}</th>
-                <th>{"Estado"}</th>
-                <th>{"Seguridad"}</th>
-                <th>{"VLAN"}</th>
+                <th scope="col">{"SSID"}</th>
+                <th scope="col">{"Estado"}</th>
+                <th scope="col">{"Seguridad"}</th>
+                <th scope="col">{"VLAN"}</th>
               </tr>
             </thead>
             <tbody id="ssids-body"></tbody>
           </table>
         </div>
+        <div className="panel-tools">
+          <label htmlFor="vlan-state-filter">Estado VLAN</label>
+          <select id="vlan-state-filter">
+            <option value="">Todas</option>
+            <option value="active">Activas</option>
+            <option value="inactive">Inactivas</option>
+            <option value="unknown">Sin estado vigente</option>
+          </select>
+          <label htmlFor="vlan-traffic-filter">Tráfico VLAN</label>
+          <select id="vlan-traffic-filter">
+            <option value="">Todas por número de VLAN</option>
+            <option value="high">Mayor a menor</option>
+            <option value="low">Menor a mayor</option>
+            <option value="zero">Sin tráfico registrado</option>
+            <option value="unknown">Sin datos de tráfico</option>
+          </select>
+        </div>
         <div className="table-wrap">
           <table className="data-table">
+            <caption className="visually-hidden">VLAN del inventario</caption>
             <thead>
               <tr>
-                <th>{"VLAN"}</th>
-                <th>{"Nombre"}</th>
-                <th>{"Fuente"}</th>
+                <th scope="col">{"VLAN"}</th>
+                <th scope="col">{"Nombre"}</th>
+                <th scope="col">Fuente</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Tráfico acumulado</th>
               </tr>
             </thead>
             <tbody id="vlans-body"></tbody>
           </table>
         </div>
+        <p id="wireless-results" role="status"></p>
       </article>
     </section>
   );
@@ -514,24 +545,35 @@ export const AccessPointsMarkup = memo(function AccessPointsMarkup() {
           </label>
         </div>
         {"\n            "}
+        <form id="ap-filters" className="chat-controls" aria-label="Filtrar puntos de acceso">
+          <label htmlFor="ap-search">Nombre o modelo</label>
+          <input id="ap-search" type="search" maxLength={120} />
+          <button type="submit">Buscar AP</button>
+          <label htmlFor="ap-state-filter">Estado del AP</label>
+          <select id="ap-state-filter">
+            <option value="">Todos</option>
+            <option value="online">En línea</option>
+            <option value="offline">Fuera de línea</option>
+            <option value="transitioning">En transición</option>
+            <option value="unknown">Desconocido</option>
+          </select>
+        </form>
         <p id="ap-status" role="status"></p>
         <p id="ap-interface-summary"></p>
         {"\n            "}
         <p>
           {
-            "Estado reportado por el controlador. No demuestra conexión Wi-Fi ni salida a Internet. El heartbeat remoto puede no estar disponible."
+            "Estado reportado por el controlador. La telemetría detallada aparece cuando está disponible."
           }
         </p>
         {"\n            "}
-        <div className="table-wrap">
+        <div className="table-wrap" role="region" aria-labelledby="ap-heading" tabIndex={0}>
           <table className="data-table">
             <thead>
               <tr>
-                <th>{"AP / modelo"}</th>
-                <th>{"Estado reportado"}</th>
-                <th>{"Heartbeat remoto"}</th>
-                <th>{"Tiempo encendido"}</th>
-                <th>{"Telemetría"}</th>
+                <th scope="col">AP / modelo</th>
+                <th scope="col">Estado reportado</th>
+                <th id="ap-telemetry-heading" scope="col" hidden>Telemetría</th>
               </tr>
             </thead>
             <tbody id="ap-body"></tbody>
@@ -797,12 +839,13 @@ export const TicketsMarkup = memo(function TicketsMarkup() {
 
 export const ProvisioningMarkup = memo(function ProvisioningMarkup({
   canReserve = false,
+  fileMode = false,
 }) {
   return (
     <section
       id="view-provisioning"
       className="app-view"
-      aria-label="Aprovisionamiento"
+      aria-label={fileMode ? "Carga CSV y Excel" : "Cambios de red"}
     >
       {"\n"}
       <section
@@ -815,7 +858,7 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
         <div className="panel-heading">
           <div>
             <p className="panel-kicker">{"APROVISIONAMIENTO · PROPUESTAS"}</p>
-            <h2 id="ssid-heading">{"Planes de SSID por ámbito"}</h2>
+            <h2 id="ssid-heading">{fileMode ? "Altas desde CSV o Excel" : "Planes de SSID por ámbito"}</h2>
           </div>
           <button id="ssid-refresh" type="button">
             {"Recuperar planes"}
@@ -849,6 +892,7 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
             <option value="">{"Selecciona un perfil"}</option>
           </select>
           {"\n              "}
+          <div hidden={fileMode} className="support-form">
           <label htmlFor="ssid-network">{"Red / VLAN existente"}</label>
           <select id="ssid-network">
             <option value="">{"Selecciona una red"}</option>
@@ -868,6 +912,8 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
             {"Preparar creación individual"}
           </button>
           {"\n              "}
+          </div>
+          <div hidden={!fileMode} className="support-form">
           <label htmlFor="ssid-csv">
             {"Cargar CSV de reservas o Excel de feria"}
           </label>
@@ -881,8 +927,10 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
             {"Revisar propuestas del archivo"}
           </button>
           {"\n            "}
+          </div>
         </form>
         {"\n            "}
+        <div hidden={fileMode}>
         <section id="fair-closure" hidden aria-labelledby="fair-closure-heading">
           <details id="fair-catalog" hidden>
             <summary>Catálogo de la feria</summary>
@@ -919,12 +967,14 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
             <button id="fair-successor-submit" type="submit">Crear ámbito de la próxima feria</button>
           </form>
         </section>
+        </div>
         <p id="ssid-status" role="status"></p>
         {"\n            "}
         <div id="ssid-plan-list" className="reservation-list"></div>
         {"\n          "}
       </section>
       {"\n"}
+      <div hidden={fileMode}>
       <section
         className="panel support-panel"
         id="changes-panel"
@@ -1034,7 +1084,9 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
         <div id="changes-plan-list" className="reservation-list"></div>
         {"\n          "}
       </section>
+      </div>
       {"\n"}
+      <div hidden={!fileMode}>
       <section
         id="csv-panel"
         className="csv-panel"
@@ -1124,6 +1176,7 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
         </div>
         {"\n            "}
       </section>
+      </div>
       {"\n"}
       <article
         className="panel support-panel"
@@ -1293,23 +1346,28 @@ export const UsersMarkup = memo(function UsersMarkup() {
         {"\n    "}
         <label htmlFor="user-email">{"Correo"}</label>
         <input id="user-email" type="email" maxLength="254" required />
+        <p id="user-email-error" className="user-field-error" hidden></p>
         {"\n    "}
         <label htmlFor="user-full-name">{"Nombre"}</label>
         <input id="user-full-name" maxLength="160" />
+        <p id="user-full-name-error" className="user-field-error" hidden></p>
         {"\n    "}
         <label htmlFor="user-password">{"Contraseña"}</label>
         <input
           id="user-password"
           type="password"
+          aria-describedby="user-password-hint"
           maxLength="128"
           autoComplete="new-password"
         />
         {"\n    "}
         <p id="user-password-hint" className="chat-intro"></p>
+        <p id="user-password-error" className="user-field-error" hidden></p>
         {"\n    "}
         <fieldset id="user-role-fieldset">
           <legend>{"Roles"}</legend>
           <div id="user-roles"></div>
+          <p id="user-role-fieldset-error" className="user-field-error" hidden></p>
         </fieldset>
         {"\n    "}
         <label>
@@ -1317,6 +1375,7 @@ export const UsersMarkup = memo(function UsersMarkup() {
           {" Cuenta activa"}
         </label>
         {"\n    "}
+        <p id="user-active-error" className="user-field-error" hidden></p>
         <div className="chat-controls">
           <button id="user-save" type="submit">
             {"Guardar"}

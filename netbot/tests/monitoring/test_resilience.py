@@ -91,3 +91,25 @@ async def test_cache_hit_never_extends_stale_retention_past_its_limit():
     clock.now=10.5
     expired=await service.get_system()
     assert expired.status==MonitoringStatus.UNAVAILABLE and expired.data is None
+
+
+async def test_access_point_search_and_state_filter_apply_before_pagination(monkeypatch):
+    from app.monitoring.schemas import AccessPointMetrics, MonitoringResponse
+
+    def ap(id, name, state, model=None):
+        return AccessPointMetrics(id=id, name=name, state=state, model=model,
+                                  site_id="lab", controller_state=state)
+
+    async def snapshot():
+        return MonitoringResponse(source="unifi", status="ok", collected_at=datetime.now(timezone.utc), data=[
+            ap("1", "Auditorio", "offline", "U6"),
+            ap("2", "Sala 1", "online", "U6"),
+            ap("3", "Sala 2", "online", "U7"),
+            ap("4", "Sala 3", "online", "U6"),
+        ])
+
+    service = MonitoringService(MockMonitoringProvider())
+    monkeypatch.setattr(service, "get_access_points", snapshot)
+    page = await service.get_access_point_page(limit=1, offset=1, state="online", q=" u6 ")
+    assert page.data.total_count == 2
+    assert [item.id for item in page.data.items] == ["4"]

@@ -79,10 +79,12 @@ class UnifiClient:
         api_key: SecretStr,
         *,
         verify: bool | ssl.SSLContext = True,
+        tls_server_name: str | None = None,
         timeout: float = 10.0,
         connect_timeout: float = 3.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        self._tls_server_name = tls_server_name
         self._client = httpx.AsyncClient(
             base_url=base_url,
             headers={"Accept": "application/json", "User-Agent": "netbot-monitoring/0.1",
@@ -91,6 +93,7 @@ class UnifiClient:
             verify=verify,
             follow_redirects=False,  # no llevar la API key a otro host
             transport=transport,
+            trust_env=tls_server_name is None,
         )
 
     def __repr__(self) -> str:  # evita filtrar configuración por accidente
@@ -101,7 +104,12 @@ class UnifiClient:
 
     async def get_json(self, path: str, params: Mapping[str, Any] | None = None) -> Any:
         try:
-            response = await self._client.get(f"{API_ROOT}{path}", params=params)
+            request = self._client.build_request("GET", f"{API_ROOT}{path}", params=params)
+            if self._tls_server_name is not None:
+                port = self._client.base_url.port
+                request.headers["Host"] = self._tls_server_name if port is None else f"{self._tls_server_name}:{port}"
+                request.extensions["sni_hostname"] = self._tls_server_name
+            response = await self._client.send(request)
         except httpx.HTTPError as exc:
             raise self._translate_transport_error(path, exc) from exc
         self._check_status(path, response)

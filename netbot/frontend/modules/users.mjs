@@ -1,4 +1,6 @@
 // Administración de usuarios y roles (HU002). El backend autoriza cada operación.
+const FIELD_IDS = {email: 'user-email', full_name: 'user-full-name', password: 'user-password',
+  roles: 'user-role-fieldset', is_active: 'user-active'};
 const ROLES = [
   ['admin', 'Administrador de Red'], ['tecnico', 'Técnico de Red'], ['operador', 'Operador (alias de técnico)'],
   ['visor', 'Supervisor de Evento (solo lectura)'],
@@ -14,20 +16,60 @@ export function describeError(error) {
 export function createUsers({document, state, api, textNode}) {
   const $ = id => document.querySelector('#' + id);
   const fields = ['user-email', 'user-full-name', 'user-password'];
-  let allowed = false, generation = 0, editing = null, customerMode = false, roleChecks = [];
+  let allowed = false, generation = 0, formVersion = 0, editing = null, customerMode = false, roleChecks = [];
   const capture = () => ({session: state.session, generation});
   const current = c => allowed && c.session === state.session && c.generation === generation;
   const request = (path, extra = {}) => api.authedRequest(`/admin/users${path}`, extra);
 
+  function fieldError(field, message = '') {
+    const id = FIELD_IDS[field];
+    const input = $(id), error = $(id + '-error');
+    error.textContent = message;
+    error.hidden = !message;
+    const target = field === 'roles' ? roleChecks[0]?.check : input;
+    const hint = field === 'password' ? 'user-password-hint' : '';
+    target?.setAttribute('aria-invalid', String(Boolean(message)));
+    target?.setAttribute('aria-describedby', [hint, message && error.id].filter(Boolean).join(' '));
+    return target;
+  }
+
+  function clearErrors() {
+    for (const field of Object.keys(FIELD_IDS)) fieldError(field);
+  }
+
+  function reportErrors(errors) {
+    const first = Object.keys(FIELD_IDS).filter(field => errors[field])
+      .map(field => fieldError(field, errors[field]))[0];
+    first?.focus();
+    return Boolean(first);
+  }
+
+  function reportServerError(error) {
+    const detail = error.body?.detail;
+    const errors = {...error.body?.errors};
+    if (Array.isArray(detail)) {
+      for (const item of detail) {
+        const field = item.loc?.[1];
+        if (Object.hasOwn(FIELD_IDS, field)) errors[field] ??= item.msg;
+      }
+    }
+    $('users-status').textContent = reportErrors(errors)
+      ? 'Revisa los campos indicados.' : describeError(error);
+  }
+
   function buildRoles() {
     roleChecks = ROLES.map(([value, label]) => {
       const wrapper = document.createElement('label'), check = document.createElement('input');
-      check.type = 'checkbox'; check.value = value; wrapper.append(check, textNode('span', ' ' + label));
+      check.type = 'checkbox'; check.value = value;
+      check.addEventListener('change', () => fieldError('roles')); wrapper.append(check, textNode('span', ' ' + label));
       return {value, check, wrapper};
     });
     $('user-roles').replaceChildren(...roleChecks.map(item => item.wrapper));
   }
   function edit(user, customer = false) {
+    formVersion += 1;
+    clearErrors();
+    $('user-save').disabled = false;
     editing = user;
     customerMode = user ? user.roles.includes('cliente') : customer;
     $('user-role-fieldset').hidden = customerMode;
@@ -43,6 +85,7 @@ export function createUsers({document, state, api, textNode}) {
   }
   function reset() {
     generation += 1; allowed = false; editing = null;
+    clearErrors();
     for (const id of fields) $(id).value = '';
     $('users-body').replaceChildren(); $('users-status').textContent = ''; $('user-roles').replaceChildren(); roleChecks = [];
   }
@@ -74,11 +117,19 @@ export function createUsers({document, state, api, textNode}) {
   }
   async function save(event) {
     event?.preventDefault?.();
-    if (!allowed) return;
+    if (!allowed || $('user-save').disabled) return;
+    clearErrors();
+    $('users-status').textContent = '';
+    const version = formVersion;
     const context = capture(), roles = roleChecks.filter(item => item.check.checked).map(item => item.value);
     const password = $('user-password').value, full_name = $('user-full-name').value.trim() || null;
-    if (!customerMode && !roles.length) { $('users-status').textContent = 'Selecciona al menos un rol.'; return; }
-    if (!editing && !password) { $('users-status').textContent = 'Define una contraseña temporal.'; return; }
+    const errors = {};
+    const email = $('user-email');
+    if (!editing && !email.validity.valid) errors.email = 'Ingresa un correo válido.';
+    if (!editing && !password) errors.password = 'Define una contraseña temporal.';
+    else if (password && password.length < 12) errors.password = 'Usa al menos 12 caracteres.';
+    if (!customerMode && !roles.length) errors.roles = 'Selecciona al menos un rol.';
+    if (reportErrors(errors)) return;
     $('user-save').disabled = true;
     try {
       if (editing) {
@@ -87,17 +138,24 @@ export function createUsers({document, state, api, textNode}) {
       } else {
         await request(customerMode ? '/customers' : '', {method: 'POST', body: JSON.stringify({email: $('user-email').value.trim(), password, full_name, ...(!customerMode ? {roles} : {})})});
       }
-      if (!current(context)) return;
+      if (!current(context) || version !== formVersion) return;
       $('users-status').textContent = editing ? 'Usuario actualizado. Sus sesiones anteriores quedaron cerradas si cambió rol, estado o contraseña.' : 'Usuario creado.';
       edit(null); await refresh();
-    } catch (error) { if (current(context)) $('users-status').textContent = describeError(error); }
-    finally { if (current(context)) $('user-save').disabled = false; $('user-password').value = ''; }
+    } catch (error) { if (current(context) && version === formVersion) reportServerError(error); }
+    finally { if (current(context) && version === formVersion) {
+      $('user-save').disabled = false;
+      $('user-password').value = '';
+    } }
   }
   async function configureUser(user) {
     if (!user.permissions?.includes('users:manage')) return;
     allowed = true; buildRoles(); edit(null); await refresh();
   }
+  $('user-form').noValidate = true;
   $('user-form').addEventListener('submit', save);
+  for (const [field, id] of Object.entries(FIELD_IDS)) {
+    if (field !== 'roles') $(id).addEventListener('input', () => fieldError(field));
+  }
   $('user-new-customer').addEventListener('click', () => {
     if (!allowed) return;
     edit(null, true);

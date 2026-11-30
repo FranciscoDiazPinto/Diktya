@@ -25,6 +25,7 @@ from . import inventory, plans
 from .dependencies import MonitoringServiceDep, read_plan_body, require_monitoring_read
 from .schemas import (
     AccessPointPage,
+    AccessPointState,
     AlertRead,
     DeviceDetail,
     DeviceRead,
@@ -47,6 +48,7 @@ from .schemas import (
     SsidRead,
     SystemMetrics,
     VlanRead,
+    VlanTrafficRead,
 )
 
 router = APIRouter(
@@ -162,6 +164,12 @@ def get_vlans(db: DbDep, settings: SettingsDep, limit: Limit = 100, offset: Offs
     return inventory.list_vlans(db, settings, limit=limit, offset=offset)
 
 
+@router.get("/vlans/traffic", response_model=list[VlanTrafficRead])
+async def get_vlan_traffic(response: Response, service: MonitoringServiceDep):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await service.get_vlan_traffic()
+
+
 @router.get("/ssids", response_model=Page[SsidRead])
 def get_ssids(db: DbDep, settings: SettingsDep, limit: Limit = 100, offset: Offset = 0):
     return inventory.list_ssids(db, settings, limit=limit, offset=offset)
@@ -216,5 +224,6 @@ def delete_placement(plan_id: int, device_id: int, db: DbDep, actor: User = Depe
 
 @router.get("/access-points", response_model=MonitoringResponse[AccessPointPage], responses=_UNAVAILABLE)
 async def get_access_points(response: Response, service: MonitoringServiceDep,
-                            limit: int = Query(default=50,ge=1,le=100), offset: int = Query(default=0,ge=0)):
-    return _finalize(response, await service.get_access_point_page(limit,offset))
+                            limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0),
+                            state: AccessPointState | None = None, q: str = Query(default="", max_length=120)):
+    return _finalize(response, await service.get_access_point_page(limit, offset, state=state, q=q))

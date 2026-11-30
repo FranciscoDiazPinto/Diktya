@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 export const VIEWS = [
-  ["overview", "Resumen y chat", []],
+  ["overview", "Resumen", ["monitoring:read"]],
+  ["chat", "Chat", ["chat:use"]],
   ...[
     ["devices", "Dispositivos"],
     ["alerts", "Alertas"],
@@ -31,12 +32,19 @@ export const VIEWS = [
       "monitoring:read",
     ],
   ],
-  ["provisioning", "Aprovisionamiento", ["changes:request", "vlan:reserve"]],
+  ["provisioning", "Cambios de red", ["changes:request", "vlan:reserve"]],
+  ["csv", "Carga CSV y Excel", ["changes:request", "vlan:reserve"]],
   ["audit", "Auditoría", ["audit:read", "changes:request"]],
   ["users", "Usuarios", ["users:manage"]],
   ["system", "Estado del sistema", ["monitoring:read"]],
   ["account", "Mi cuenta", []],
 ];
+export const MONITORING_VIEWS = new Set([
+  "overview", "devices", "alerts", "wireless", "coverage", "interfaces",
+  "clients", "firewall", "access-points-panel", "audit", "system",
+]);
+export const OPERATION_VIEWS = ["chat", "provisioning", "csv", "tickets-panel", "support-panel", "users", "account"];
+
 export const navId = (key) =>
   (({
     "access-points-panel": "ap",
@@ -51,11 +59,12 @@ export const allowedViews = (user) =>
   );
 export function useNavigation(user) {
   const allowed = useMemo(() => allowedViews(user), [user]);
+  const fallback = allowed.some(([key]) => key === "chat") ? "chat"
+    : allowed.some(([key]) => key === "overview") ? "overview" : "account";
   const resolve = useCallback(() => {
-    const key =
-      location.hash.slice(1) === "chat" ? "overview" : location.hash.slice(1);
-    return allowed.some((v) => v[0] === key) ? key : "overview";
-  }, [allowed]);
+    const key = location.hash.slice(1);
+    return allowed.some((v) => v[0] === key) ? key : fallback;
+  }, [allowed, fallback]);
   const [view, setView] = useState(resolve);
   useEffect(() => {
     const restore = () => {
@@ -74,7 +83,6 @@ export function useNavigation(user) {
   }, [resolve]);
   const navigate = useCallback(
     (key) => {
-      if (key === "chat") key = "overview";
       if (!allowed.some((v) => v[0] === key)) return false;
       history.pushState(null, "", "#" + key);
       setView(key);

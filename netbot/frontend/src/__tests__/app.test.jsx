@@ -25,7 +25,7 @@ async function login(fetcher, user = client) {
   fireEvent.change(screen.getByLabelText("Contraseña", { exact: true }), {
     target: { value: "synthetic-password" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Ingresar" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Ingresar" })));
   await screen.findByRole("button", { name: "Cerrar sesión" });
   return ui;
 }
@@ -58,6 +58,85 @@ describe("React application with the real feature controllers", () => {
     render(<App fetcher={fetcher} />);
     await screen.findByLabelText("Correo electrónico");
     expect(screen.queryByRole("button", {name: "Cerrar sesión"})).toBeNull();
+  });
+
+  it("shows field-specific feedback for account creation and editing", async () => {
+    history.replaceState(null, "", "#users");
+    const fetcher = mockFetch(admin, (path, options) => {
+      if (path === "/admin/users" && options.method === "POST") {
+        return response({detail: "Correo registrado", errors: {email: "Correo registrado"}}, 409);
+      }
+      if (path === "/admin/users/3" && options.method === "PATCH") {
+        return response({detail: "Nombre inválido", errors: {full_name: "Nombre inválido"}}, 422);
+      }
+      if (path === "/admin/users") return response([{...admin, is_active: true}]);
+    });
+    await login(fetcher, admin);
+    const form = screen.getByRole("form", {name: "Nuevo usuario"});
+    const email = within(form).getByLabelText("Correo");
+    fireEvent.change(email, {target: {value: "admin@example.test"}});
+    fireEvent.change(within(form).getByLabelText("Contraseña"), {target: {value: "password-for-test"}});
+    await act(async () => fireEvent.submit(form));
+    expect(within(form).getByText("Correo registrado")).toBeVisible();
+    expect(email).toHaveAttribute("aria-invalid", "true");
+    expect(email).toHaveFocus();
+
+    fireEvent.click(await screen.findByRole("button", {name: "Editar"}));
+    const edit = screen.getByRole("form", {name: "Editar admin@example.test"});
+    expect(within(edit).queryByText("Correo registrado")).toBeNull();
+    await act(async () => fireEvent.submit(edit));
+    expect(within(edit).getByText("Nombre inválido")).toBeVisible();
+    expect(within(edit).getByLabelText("Nombre")).toHaveAccessibleDescription("Nombre inválido");
+  });
+
+  it("assigns, comments, closes with a reason and shows the event actor", async () => {
+    history.replaceState(null, "", "#tickets-panel");
+    const ticket = {id: 12, summary: "AP sin enlace", description: "Prueba", source: "manual",
+                    criticality: "media", status: "resolved", version: 0, assignee_id: null};
+    const events = [];
+    const add = (kind, note) => events.push({kind, note, status: ticket.status, actor_id: admin.id,
+                                            created_at: "2026-11-30T13:00:00Z"});
+    const base = "/api/v1/tickets";
+    const fetcher = mockFetch(admin, (path, options) => {
+      if (path.split("?")[0] === base) return response([{...ticket}]);
+      if (path === `${base}/12/assign`) {
+        ticket.assignee_id = admin.id;
+        ticket.version++;
+        add("assignment", "Asignación de prueba");
+        return response({...ticket});
+      }
+      if (path === `${base}/12/comments`) {
+        add("comment", JSON.parse(options.body).note);
+        return response({}, 201);
+      }
+      if (path === `${base}/12` && options.method === "PATCH") {
+        const change = JSON.parse(options.body);
+        ticket.status = change.status;
+        ticket.resolution = change.note;
+        add("status", change.note);
+        return response({...ticket});
+      }
+      if (path === `${base}/12`) return response({events});
+    });
+    await login(fetcher, admin);
+    const take = await screen.findByRole("button", {name: "Asignármelo"});
+    await act(async () => fireEvent.click(take));
+    await screen.findByText("Asignado a ti");
+    fireEvent.change(screen.getByLabelText("Motivo o comentario"), {target: {value: "Se revisó el puerto"}});
+    await act(async () => fireEvent.click(screen.getByRole("button", {name: "Comentar"})));
+    await waitFor(() => expect(events.map(event => event.kind)).toEqual(["assignment", "comment"]));
+    fireEvent.change(screen.getByLabelText("Nuevo estado del ticket"), {target: {value: "closed"}});
+    const note = screen.getByLabelText("Nota de seguimiento");
+    fireEvent.change(note, {target: {value: "ok"}});
+    fireEvent.submit(note.closest("form"));
+    expect(await screen.findByText(/Indica un motivo de al menos 5 caracteres/)).toBeVisible();
+    expect(ticket.status).toBe("resolved");
+    fireEvent.change(note, {target: {value: "Se restableció el enlace"}});
+    fireEvent.submit(note.closest("form"));
+    await screen.findByText("Resolución: Se restableció el enlace");
+    fireEvent.click(screen.getByRole("button", {name: "Ver seguimiento"}));
+    expect(await screen.findByText(/Comentario.*Usuario #3.*Se revisó el puerto/)).toBeVisible();
+    expect(screen.getByText(/Cerrado.*Usuario #3.*Se restableció el enlace/)).toBeVisible();
   });
 
   it("prepares and confirms selected VLAN batch rows from provisioning", async () => {
@@ -293,8 +372,8 @@ describe("React application with the real feature controllers", () => {
       screen.queryByRole("button", { name: "Crear ticket técnico" }),
     ).not.toBeInTheDocument();
     fireEvent.click(
-      within(screen.getByRole("navigation")).getByRole("link", {
-        name: "Resumen y chat",
+      within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", {
+        name: "Monitoreo",
       }),
     );
     await screen.findByText("firewall-demo");
@@ -306,41 +385,31 @@ describe("React application with the real feature controllers", () => {
   });
   it("mounts every administrator panel and keeps native navigation across back/forward", async () => {
     await login(mockFetch(admin), admin);
-    const navigation = screen.getByRole("navigation");
-    for (const label of [
-      "Dispositivos",
-      "Alertas",
-      "SSID y VLAN",
-      "Planos",
-      "Puntos de acceso",
-      "Interfaces",
-      "Clientes",
-      "Firewall",
-      "Mi red",
-      "Tickets",
-      "Aprovisionamiento",
-      "Auditoría",
-      "Usuarios",
-      "Estado del sistema",
-      "Mi cuenta",
-    ]) {
-      fireEvent.click(
-        within(navigation).getByRole("link", { name: new RegExp("^" + label) }),
-      );
-      expect(
-        within(navigation).getByRole("link", { name: new RegExp("^" + label) }),
-      ).toHaveAttribute("aria-current", "page");
+    const navigation = screen.getByRole("navigation", { name: "Navegación principal" });
+    for (const label of ["Chat", "Cambios de red", "Carga CSV y Excel", "Tickets", "Mi red", "Usuarios", "Mi cuenta"]) {
+      const link = within(navigation).getByRole("link", {name: label});
+      fireEvent.click(link);
+      expect(link).toHaveAttribute("aria-current", "page");
+    }
+    expect(within(navigation).queryByRole("link", {name: "Dispositivos"})).toBeNull();
+    fireEvent.click(within(navigation).getByRole("link", {name: "Monitoreo"}));
+    const monitoring = screen.getByRole("navigation", {name: "Vistas de monitoreo"});
+    for (const label of ["Dispositivos", "Alertas", "SSID y VLAN", "Planos", "Puntos de acceso", "Interfaces", "Clientes", "Firewall", "Auditoría", "Estado del sistema"]) {
+      const link = within(monitoring).getByRole("link", {name: new RegExp("^" + label)});
+      fireEvent.click(link);
+      expect(link).toHaveAttribute("aria-current", "page");
     }
     await act(async () => {
       history.replaceState(null, "", "#devices");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-    expect(
-      within(navigation).getByRole("link", { name: "Dispositivos" }),
-    ).toHaveAttribute("aria-current", "page");
+    expect(within(monitoring).getByRole("link", {name: "Dispositivos"})).toHaveAttribute("aria-current", "page");
+    fireEvent.click(within(navigation).getByRole("link", {name: "Carga CSV y Excel"}));
+    expect(screen.getByLabelText(/Cargar CSV de reservas/)).toBeVisible();
+    expect(screen.queryByRole("button", {name: "Preparar reinicio"})).toBeNull();
     expect(document.querySelectorAll("#ssid-form")).toHaveLength(1);
     fireEvent.click(
-      within(navigation).getByRole("link", { name: "Aprovisionamiento" }),
+      within(navigation).getByRole("link", { name: "Cambios de red" }),
     );
     expect(document.querySelector("#reservations-summary")).toBeVisible();
     expect(document.querySelector("#user-password")).toHaveAttribute(
@@ -358,7 +427,7 @@ describe("React application with the real feature controllers", () => {
     );
     await login(fetcher);
     fireEvent.click(
-      within(screen.getByRole("navigation")).getByRole("link", {
+      within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", {
         name: "Mi red",
       }),
     );
@@ -370,8 +439,8 @@ describe("React application with the real feature controllers", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Ver acceso Wi-Fi" }));
     fireEvent.click(
-      within(screen.getByRole("navigation")).getByRole("link", {
-        name: "Resumen y chat",
+      within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", {
+        name: "Chat",
       }),
     );
     await act(async () =>
@@ -423,12 +492,11 @@ describe("React application with the real feature controllers", () => {
     history.replaceState(null, "", "#users");
     const fetcher = mockFetch(technician);
     await login(fetcher, technician);
-    await waitFor(()=>expect(location.hash).toBe("#overview"));
-    expect(
-      within(screen.getByRole("navigation")).getByRole("link", {
-        name: "Puntos de acceso",
-      }),
-    ).toBeVisible();
+    await waitFor(()=>expect(location.hash).toBe("#chat"));
+    const navigation = screen.getByRole("navigation", {name: "Navegación principal"});
+    fireEvent.click(within(navigation).getByRole("link", {name: "Monitoreo"}));
+    expect(within(screen.getByRole("navigation", {name: "Vistas de monitoreo"}))
+      .getByRole("link", {name: "Puntos de acceso"})).toBeVisible();
     expect(
       screen.queryByRole("link", { name: "Usuarios" }),
     ).not.toBeInTheDocument();
@@ -436,8 +504,8 @@ describe("React application with the real feature controllers", () => {
       fetcher.mock.calls.some(([p]) => p.startsWith("/api/v1/monitoring/")),
     ).toBe(false);
     fireEvent.click(
-      within(screen.getByRole("navigation")).getByRole("link", {
-        name: "Aprovisionamiento",
+      within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", {
+        name: "Cambios de red",
       }),
     );
     expect(document.querySelector("#reservations-summary")).not.toBeVisible();

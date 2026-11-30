@@ -113,3 +113,28 @@ def test_plan_snapshots_are_not_execution_events(db_session, admin_user):
     db_session.commit()
     with pytest.raises(Unauthenticated):
         service.export_csv(db_session, admin_user, AuditFilters())
+
+
+@pytest.mark.parametrize(('action', 'kind', 'key', 'identifier'), [
+    ('ssid.plan.executed', 'ssid_plan', 'plan_id', 'ssid-plan'),
+    ('wifi.ssid_vlan_change.rolled_back', 'ssid_vlan_change_plan', 'plan_id', 'vlan-plan'),
+    ('wifi.vlan_batch.confirmed', 'ssid_vlan_batch', 'batch_id', 'batch'),
+    ('device.restart.reconciled', 'device_restart_plan', 'plan_id', 'restart-plan'),
+    ('wifi.fair_closure.confirmed', 'wifi_scope', 'scope_id', 7),
+    ('fair.catalog.started', 'wifi_scope', 'scope_id', 8),
+    ('network.created', 'network', 'network_id', 9),
+])
+def test_audit_links_operational_events_to_resources(db_session, admin_user, action, kind, key, identifier):
+    db_session.add(AuthAuditEvent(
+        actor_id=admin_user.id, target_id=admin_user.id, action=action, outcome='success',
+        source='http', details={key: identifier, 'comment': 'DO-NOT-EXPORT'}, created_at=NOW,
+    ))
+    db_session.commit()
+    filters = AuditFilters(source='auth', action=action)
+    page = service.list_entries(db_session, admin_user, filters)
+    assert page.total == 1
+    assert (page.items[0].resource_type, page.items[0].resource_id) == (kind, str(identifier))
+    exported = service.export_csv(db_session, admin_user, filters)
+    record, = csv.DictReader(io.StringIO(exported.lstrip('\ufeff')))
+    assert (record['resource_type'], record['resource_id']) == (kind, str(identifier))
+    assert 'DO-NOT-EXPORT' not in exported

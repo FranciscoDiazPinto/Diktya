@@ -1,5 +1,7 @@
 // Inventario persistido: resumen, dispositivos, alertas, SSID/VLAN y planos de cobertura.
 // Solo lectura salvo la gestión de planos. El texto externo se inserta con textContent.
+import { formatBytes } from './format.mjs';
+
 const PAGE_SIZE = 25;
 const POLL_MS = 15000;
 const STATE_LABELS = { online: 'En línea', degraded: 'Degradado', offline: 'Fuera de línea', maintenance: 'Mantención', unknown: 'Desconocido' };
@@ -11,6 +13,9 @@ export function createInventory({ document, window, Option, state, api, textNode
   const $ = (selector) => document.querySelector(selector);
   const MONITORING = '/api/v1/monitoring';
   const local = { timer: null, offset: 0, canManage: false, plan: null, planUrl: null, selected: null, planToken: 0, hasData: false };
+  let wireless = null, wirelessVisible = false, trafficRequest = null;
+  let traffic = new Map();
+  const wirelessFilters = ['#ssid-state-filter', '#vlan-state-filter', '#vlan-traffic-filter'];
   const NO_DATA = 'Sin datos de las fuentes todavía.';
   const dateTime = (value) => (value ? new Date(value).toLocaleString('es-CL') : '–');
 
@@ -21,6 +26,13 @@ export function createInventory({ document, window, Option, state, api, textNode
 
   function reset() {
     stop();
+    setWirelessVisible(false);
+    wireless = null;
+    traffic.clear();
+    for (const selector of wirelessFilters) $(selector).value = '';
+    $('#ssids-body').replaceChildren();
+    $('#vlans-body').replaceChildren();
+    $('#wireless-results').textContent = '';
     local.offset = 0; local.canManage = false; local.plan = null; local.selected = null; local.planToken += 1; local.hasData = false;
     releaseImage();
     $('#plan-stage').hidden = true;
@@ -44,6 +56,7 @@ export function createInventory({ document, window, Option, state, api, textNode
 
   async function refresh() {
     const session = state.session;
+    if (wirelessVisible) void refreshVlanTraffic();
     const stateFilter = $('#devices-state').value;
     const typeFilter = $('#devices-type').value;
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(local.offset) });
@@ -63,7 +76,8 @@ export function createInventory({ document, window, Option, state, api, textNode
       renderSummary(summary);
       renderDevices(devices);
       renderAlerts(alerts);
-      renderWireless(ssids, vlans);
+      wireless = {ssids, vlans};
+      renderWireless();
       if (local.plan) await openPlan(local.plan.id);
     } catch (error) {
       if (session !== state.session || error.status === 401) return;
@@ -141,14 +155,76 @@ export function createInventory({ document, window, Option, state, api, textNode
     )) : [emptyRow(4, local.hasData ? 'Sin alertas activas.' : `${NO_DATA} No se puede evaluar la red.`)]));
   }
 
-  function renderWireless(ssids, vlans) {
-    $('#ssids-body').replaceChildren(...(ssids.items.length ? ssids.items.map((ssid) => row(
-      cell(ssid.name), pill(ssid.enabled ? 'Activo' : 'Inactivo', ssid.enabled ? 'ok' : 'off'),
-      cell(ssid.security || '–', 'mono'), cell(ssid.vlan_tag ?? 'Sin resolver', 'mono'),
-    )) : [emptyRow(4, local.hasData ? 'Sin SSID registrados.' : NO_DATA)]));
-    $('#vlans-body').replaceChildren(...(vlans.items.length ? vlans.items.map((vlan) => row(
-      cell(vlan.tag, 'mono'), cell(vlan.name || '–'), cell(SOURCE_LABELS[vlan.source] || vlan.source),
-    )) : [emptyRow(3, local.hasData ? 'Sin VLAN registradas.' : NO_DATA)]));
+  function setWirelessVisible(visible) {
+    if (visible === wirelessVisible) return;
+    wirelessVisible = visible;
+    if (visible) void refreshVlanTraffic();
+    else {
+      trafficRequest?.abort();
+      trafficRequest = null;
+      traffic.clear();
+      renderWireless();
+    }
+  }
+
+  async function refreshVlanTraffic() {
+    if (trafficRequest) return;
+    const session = state.session;
+    const request = new AbortController();
+    trafficRequest = request;
+    try {
+      const data = await api.authedRequest(`${MONITORING}/vlans/traffic`, {signal: request.signal});
+      if (!request.signal.aborted && session === state.session) {
+        traffic = new Map(data.map((item) => [item.interface_key, item]));
+      }
+    } catch {
+      if (!request.signal.aborted && session === state.session) traffic.clear();
+    } finally {
+      if (trafficRequest === request) {
+        trafficRequest = null;
+        if (session === state.session) renderWireless();
+      }
+    }
+  }
+
+  function renderWireless() {
+    if (!wireless) return;
+    const {ssids, vlans} = wireless;
+    const [ssidFilter, vlanFilter, trafficFilter] = wirelessFilters.map(selector => $(selector).value);
+    const getState = (item, link) => {
+      if (item.stale) return {key: 'unknown', label: 'Dato desactualizado'};
+      if (item.enabled === true) return {key: 'active', label: 'Activo'};
+      if (item.enabled === false) return {key: 'inactive', label: 'Inactivo'};
+      if (link === 'up') return {key: 'active', label: 'Enlace activo'};
+      if (link === 'down') return {key: 'inactive', label: 'Enlace inactivo'};
+      return {key: 'unknown', label: 'Sin datos'};
+    };
+    const renderState = ({key, label}) => pill(label, key === 'active' ? 'ok' : 'off');
+    const filteredSsids = ssids.items
+      .map(item => ({item, state: getState(item)}))
+      .filter(row => !ssidFilter || row.state.key === ssidFilter);
+    const filteredVlans = vlans.items
+      .map(item => {
+        const metrics = item.stale ? null : traffic.get(item.interface_key);
+        return {item, state: getState(item, metrics?.link_status), total: metrics?.total_bytes ?? null};
+      })
+      .filter(row => !vlanFilter || row.state.key === vlanFilter)
+      .filter(({total}) => trafficFilter === 'zero' ? total === 0 : trafficFilter === 'unknown' ? total === null : true);
+    if (trafficFilter === 'high' || trafficFilter === 'low') {
+      const direction = trafficFilter === 'high' ? -1 : 1;
+      filteredVlans.sort((a, b) => a.total === null ? Number(b.total !== null)
+        : b.total === null ? -1 : (a.total - b.total) * direction);
+    }
+
+    $('#ssids-body').replaceChildren(...(filteredSsids.length ? filteredSsids.map(({item, state}) => row(
+      cell(item.name), renderState(state), cell(item.security || '–', 'mono'), cell(item.vlan_tag ?? 'Sin resolver', 'mono'),
+    )) : [emptyRow(4, ssids.items.length ? 'Sin SSID para este filtro.' : local.hasData ? 'Sin SSID registrados.' : NO_DATA)]));
+    $('#vlans-body').replaceChildren(...(filteredVlans.length ? filteredVlans.map(({item, state, total}) => row(
+      cell(item.tag, 'mono'), cell(item.name || '–'), cell(SOURCE_LABELS[item.source] || item.source),
+      renderState(state), cell(total === null ? 'Sin datos' : formatBytes(total), 'mono'),
+    )) : [emptyRow(5, vlans.items.length ? 'Sin VLAN para estos filtros.' : local.hasData ? 'Sin VLAN registradas.' : NO_DATA)]));
+    const results = `${filteredSsids.length} de ${ssids.total} SSID y ${filteredVlans.length} de ${vlans.total} VLAN.`;
+    if ($('#wireless-results').textContent !== results) $('#wireless-results').textContent = results;
   }
 
   // ------------------------------------------------------------------ //
@@ -304,9 +380,11 @@ export function createInventory({ document, window, Option, state, api, textNode
     } catch (error) { $('#plan-status').textContent = error.message; }
   });
 
+  for (const selector of wirelessFilters) $(selector).addEventListener('change', renderWireless);
+
   ['#devices-state', '#devices-type'].forEach((selector) => $(selector).addEventListener('change', () => { local.offset = 0; refresh(); }));
   $('#devices-prev').addEventListener('click', () => { local.offset = Math.max(0, local.offset - PAGE_SIZE); refresh(); });
   $('#devices-next').addEventListener('click', () => { local.offset += PAGE_SIZE; refresh(); });
 
-  return { configureUser, reset, refresh };
+  return { configureUser, reset, refresh, setWirelessVisible };
 }

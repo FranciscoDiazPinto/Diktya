@@ -15,7 +15,7 @@ const envelope=data=>({source:'mock',status:'ok',collected_at:stamp,stale:false,
 const contents=node=>[node.textContent,...node.children.map(contents)].join(' ');
 
 function setup(handler) {
-  const ids=['ap-network','ap-body','access-points-panel','ap-nav','ap-status','ap-interface-summary','ap-pagination','ap-refresh','ap-network-label','ap-page','ap-previous','ap-next'];
+  const ids=['ap-network','ap-body','access-points-panel','ap-nav','ap-status','ap-interface-summary','ap-filters','ap-search','ap-state-filter','ap-telemetry-heading','ap-pagination','ap-refresh','ap-network-label','ap-page','ap-previous','ap-next'];
   const nodes=new Map(ids.map(id=>['#'+id,new Element()]));
   const state={session:1},calls=[],timers=new Map();let id=0;
   const request=async path=>{calls.push(path);return handler(path);};
@@ -65,7 +65,7 @@ test('stale global inventory is marked historical and remote heartbeat stays unk
   await ui.controller.configureUser({permissions:['monitoring:read']});
   assert.match(ui.$('ap-status').textContent,/SIMULACIÓN.*DATOS ANTERIORES/);
   assert.match(contents(ui.$('ap-body')),/Anterior: En línea/);
-  assert.match(contents(ui.$('ap-body')),/No disponible/);
+  assert.equal(ui.$('ap-telemetry-heading').hidden,true);
 });
 
 test('global pagination uses server total and never loads unbounded data',async()=>{
@@ -85,4 +85,22 @@ test('revocation clears previous AP and interface rather than showing cached pri
   forbidden=true;await ui.controller.poll();
   assert.doesNotMatch(contents(ui.$('ap-body')),/AP a/);
   assert.equal(ui.$('ap-interface-summary').textContent,'');
+});
+
+
+test('global filters reset pagination and are sent together to the API', async () => {
+  const ui = setup(async () => envelope({items: [ap()], total_count: 30}));
+  await ui.controller.configureUser({permissions: ['monitoring:read']});
+  ui.$('ap-next').events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  ui.$('ap-search').value = ' AP aula ';
+  ui.$('ap-filters').events.submit({preventDefault() {}});
+  await new Promise(resolve => setImmediate(resolve));
+  ui.$('ap-state-filter').value = 'online';
+  ui.$('ap-state-filter').events.change();
+  await new Promise(resolve => setImmediate(resolve));
+  const params = new URL(ui.calls.at(-1), 'https://netbot.example').searchParams;
+  assert.equal(params.get('offset'), '0');
+  assert.equal(params.get('q'), 'AP aula');
+  assert.equal(params.get('state'), 'online');
 });

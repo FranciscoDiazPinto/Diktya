@@ -58,6 +58,16 @@ PNG o JPEG, validados por contenido (no por extensión; SVG rechazado) y limitad
 se guarda relativa (0–1). Un AP sin ubicación aparece en `unplaced`. Ubicar un AP en el plano es
 planificación: no configura el equipo ni mide cobertura.
 
+### UniFi directo con IP y certificado DNS
+
+En monitoreo directo, si la consola se alcanza por IP y su certificado identifica un nombre DNS, define ese nombre en `UNIFI_TLS_SERVER_NAME` y suministra la CA o el certificado confiable en `UNIFI_CA_BUNDLE`. Se conecta a la IP de `UNIFI_BASE_URL` y valida el certificado con el nombre configurado. Requiere HTTPS y `UNIFI_VERIFY_TLS=true`. Este ajuste aplica al inventario de monitoreo.
+
+### Filtros de SSID y VLAN
+
+La vista **SSID y VLAN** permite filtrar por estado. Un registro cuyo dato quedó desactualizado se agrupa en **Sin estado vigente**. Para VLAN sin estado de configuración, la vista indica el estado del enlace si OPNsense permite resolver la interfaz exacta.
+
+La columna **Tráfico acumulado** suma los contadores de entrada y salida de esa interfaz. Se puede ordenar por volumen o separar **Sin tráfico registrado** (cero) de **Sin datos de tráfico**. La API `GET /api/v1/monitoring/vlans/traffic` entrega únicamente vínculos verificables a partir de lecturas vigentes. Los contadores no se atribuyen a un SSID particular. Los filtros operan sobre los registros cargados, hasta 200 de cada catálogo. El contador de resultados muestra el total del inventario.
+
 ## Contrato de respuesta
 
 Todos los endpoints devuelven el mismo envoltorio:
@@ -178,7 +188,7 @@ equipo que ejecuta Netbot. La revisión integral de HU004, el transporte
 
 ## Integración con trabajo local (02-11-2026)
 
-El inventario persistido, alertas, disponibilidad y planos de esta épica son la base de la integración. Se conserva retención acotada de lecturas del firewall (`MONITORING_STALE_RETENTION_SECONDS`, por defecto 300 s) con timestamp original y marca `stale`; esas lecturas no habilitan cambios. `GET /access-points` usa el proveedor normalizado UniFi compartido y devuelve DTO mínimos paginados; CPU/RAM/heartbeat quedan desconocidos cuando no se recolectan. No se mantiene un segundo adaptador de estadísticas.
+El inventario persistido, alertas, disponibilidad y planos de esta épica son la base de la integración. Se conserva retención acotada de lecturas del firewall (`MONITORING_STALE_RETENTION_SECONDS`, por defecto 300 s) con timestamp original y marca `stale`; esas lecturas no habilitan cambios. `GET /access-points` usa el proveedor normalizado UniFi compartido y devuelve DTO mínimos paginados; CPU/RAM/heartbeat quedan desconocidos cuando no se recolectan. La vista Puntos de acceso muestra la columna de telemetría cuando hay datos en la página y permite combinar estado con búsqueda de nombre o modelo. Para el inventario global, `state` y `q` filtran antes de paginar. En el detalle técnico se filtran únicamente los AP de la red autorizada seleccionada. No se mantiene un segundo adaptador de estadísticas.
 
 `GET /api/v1/networks/{id}/telemetry` requiere `networks:read:details`, asignación y vinculación explícita de sitio/AP/interfaz. No concede monitoreo global al técnico. Su configuración requiere la migración 009; la revisión 010 une esta historia con monitoreo/tickets. Dashboard y chat se mantienen juntos, con vistas separadas de dispositivos, alertas, SSID/VLAN y planos. Hardware real sigue pendiente de validación.
 
