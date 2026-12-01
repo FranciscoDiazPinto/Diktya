@@ -21,47 +21,67 @@ class WifiInventory:
     def __init__(self, settings: Settings, transport=None):
         self.settings, self.transport = settings, transport
 
+    def _client(self):
+        s = self.settings
+        if s.unifi_inventory_mode != 'api' or not s.unifi_api_base_url or not s.unifi_api_key:
+            raise ServiceUnavailable('Configura el inventario UniFi o habilita explícitamente el modo mock.')
+        url = urlsplit(s.unifi_api_base_url)
+        if url.scheme != 'https' or url.username or url.password or url.query or url.fragment:
+            raise ServiceUnavailable('La URL base UniFi debe usar HTTPS y no contener credenciales ni parámetros.')
+        return httpx.AsyncClient(base_url=s.unifi_api_base_url.rstrip('/')+'/',
+                    headers={'X-API-Key':s.unifi_api_key.get_secret_value()}, verify=s.unifi_ca_bundle or True,
+                    timeout=s.unifi_timeout_seconds, follow_redirects=False, transport=self.transport)
+
+    @staticmethod
+    async def _pages(client, resource):
+        items = []
+        for _ in range(50):
+            response = await client.get(resource, params={'offset':len(items),'limit':200})
+            response.raise_for_status()
+            data = response.json()
+            rows = data['data']
+            if not isinstance(rows,list) or not isinstance(data['totalCount'],int) or data['totalCount'] < 0:
+                raise ValueError()
+            items.extend(rows)
+            if len(items) > data['totalCount'] or len({r['id'] for r in items}) != len(items):
+                raise ValueError()
+            if not rows or len(items) >= data['totalCount']:
+                if len(items) < data['totalCount']: raise ValueError()
+                return items
+        raise ValueError()
+
+    async def sites(self) -> list[dict]:
+        if self.settings.unifi_inventory_mode == 'mock':
+            return [{'id': 'demo-site', 'name': 'Sitio de demostración'}]
+        try:
+            async with self._client() as client:
+                rows = await self._pages(client, 'sites')
+            return [{'id': row['id'], 'name': row.get('name') or row['id'],
+                     'reference': row.get('internalReference')} for row in rows]
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            raise ServiceUnavailable('No se pudo consultar el listado de sitios UniFi.') from None
+
     async def read(self, site_id: str) -> dict:
         s = self.settings
         if s.unifi_inventory_mode == 'mock':
             if site_id != 'demo-site':
                 raise ServiceUnavailable('El inventario simulado solo contiene demo-site.')
             return {'source':'mock', 'simulated':True, 'site_id':site_id,
-                    'aps':[{'id':'demo-ap-1','name':'AP de demostración','state':'ONLINE'}],
+                    'aps':[{'id':'demo-ap-1','name':'AP de demostración','state':'ONLINE'},
+                           {'id':'ap-hall','name':'AP Hall','state':'ONLINE'},
+                           {'id':'ap-norte','name':'AP Sala Norte','state':'ONLINE'}],
                     'networks':[{'id':'demo-network-20','name':'VLAN demo 20','tag':20}], 'ssids':[]}
-        if s.unifi_inventory_mode != 'api' or not s.unifi_api_base_url or not s.unifi_api_key:
-            raise ServiceUnavailable('Configura el inventario UniFi o habilita explícitamente el modo mock.')
-        url = urlsplit(s.unifi_api_base_url)
-        if url.scheme != 'https' or url.username or url.password or url.query or url.fragment:
-            raise ServiceUnavailable('La URL base UniFi debe usar HTTPS y no contener credenciales ni parámetros.')
         try:
-            async with httpx.AsyncClient(base_url=s.unifi_api_base_url.rstrip('/')+'/',
-                    headers={'X-API-Key':s.unifi_api_key.get_secret_value()}, verify=s.unifi_ca_bundle or True,
-                    timeout=s.unifi_timeout_seconds, follow_redirects=False, transport=self.transport) as client:
+            async with self._client() as client:
                 info = await client.get('info')
                 info.raise_for_status()
                 version = info.json()['applicationVersion']
                 if not isinstance(version, str) or not version:
                     raise ValueError()
-                async def pages(resource):
-                    items = []
-                    for _ in range(50):
-                        response = await client.get(f'sites/{quote(site_id, safe="")}/{resource}', params={'offset':len(items),'limit':200})
-                        response.raise_for_status()
-                        data = response.json()
-                        rows = data['data']
-                        if not isinstance(rows,list) or not isinstance(data['totalCount'],int) or data['totalCount'] < 0:
-                            raise ValueError()
-                        items.extend(rows)
-                        if len(items) > data['totalCount'] or len({r['id'] for r in items}) != len(items):
-                            raise ValueError()
-                        if not rows or len(items) >= data['totalCount']:
-                            if len(items) < data['totalCount']: raise ValueError()
-                            return items
-                    raise ValueError()
-                devices = await pages('devices')
-                networks = await pages('networks')
-                broadcasts = await pages('wifi/broadcasts')
+                base = f'sites/{quote(site_id, safe="")}'
+                devices = await self._pages(client, f'{base}/devices')
+                networks = await self._pages(client, f'{base}/networks')
+                broadcasts = await self._pages(client, f'{base}/wifi/broadcasts')
                 default_ids = [n['id'] for n in networks if n.get('default') is True]
                 default_id = default_ids[0] if len(default_ids) == 1 else None
                 network_ids = {n['id'] for n in networks}

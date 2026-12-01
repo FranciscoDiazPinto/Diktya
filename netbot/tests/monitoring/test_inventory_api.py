@@ -124,3 +124,55 @@ def test_sniff_reads_real_dimensions():
     assert sniff_image(JPEG) == ("image/jpeg", 400, 300)
     with pytest.raises(InvalidInput):
         sniff_image(b"\xff\xd8\xff")
+
+
+def test_fair_layout_publishes_only_placed_aps_and_existing_vlans(client, db_session, admin, viewer, monkeypatch):
+    from pydantic import SecretStr
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "unifi_inventory_mode", "mock")
+    monkeypatch.setattr(settings, "ssid_security_profiles_json", SecretStr(
+        '{"lab":{"type":"WPA2_PERSONAL","passphrase":"test-only-passphrase","bands":[5]}}'
+    ))
+    persist_snapshot(db_session, "mock", InventorySnapshot(devices=[
+        InventoryDevice(external_id="ap-hall", name="AP Hall", device_type=DeviceType.ACCESS_POINT,
+                        state=DeviceState.ONLINE),
+        InventoryDevice(external_id="ap-norte", name="AP Norte", device_type=DeviceType.ACCESS_POINT,
+                        state=DeviceState.ONLINE),
+    ]), datetime.now(timezone.utc), 30)
+    db_session.commit()
+    ap_id = db_session.query(MonitoredDevice).filter_by(external_id="ap-hall").one().id
+    prefix = "/api/v1/changes"
+    payload = {"name": "Feria de prueba", "site_id": "demo-site"}
+    assert client.post(f"{prefix}/fair-layouts", json=payload, headers=viewer).status_code == 403
+    assert client.get(f"{prefix}/fair-layouts/sites", headers=admin).json()[0]["id"] == "demo-site"
+    response = client.post(f"{prefix}/fair-layouts", json=payload, headers=admin)
+    assert response.status_code == 201, response.text
+    fair_id = response.json()["id"]
+    assert client.get(f"{prefix}/wifi-scopes", headers=admin).json() == []
+    general_id = upload(client, admin).json()["id"]
+    plan = client.post(f"{BASE}/plans", params={"name": "Pabellón", "fair_id": fair_id}, content=PNG,
+                       headers={**admin, "Content-Type": "image/png"}).json()
+    assert plan["fair_id"] == fair_id
+    for plan_id in (general_id, plan["id"]):
+        assert client.put(f"{BASE}/plans/{plan_id}/placements/{ap_id}", headers=admin,
+                          json={"x": 0.4, "y": 0.6}).status_code == 204
+    assert len(client.get(f"{BASE}/plans/{general_id}", headers=viewer).json()["placed"]) == 1
+
+    fair_path = f"{prefix}/fair-layouts/{fair_id}"
+    options = client.get(f"{fair_path}/options", headers=admin)
+    assert options.status_code == 200, options.text
+    resources = options.json()
+    assert [ap["id"] for ap in resources["aps"]] == ["ap-hall"]
+    network = {key: resources["networks"][0][key] for key in ("id", "tag", "parent_interface")}
+    publish = {"ap_ids": ["ap-hall"], "networks": [network], "security_profiles": ["lab"]}
+    assert client.post(f"{fair_path}/publish", json={**publish, "ap_ids": ["ap-norte"]},
+                       headers=admin).status_code == 400
+    assert client.post(f"{fair_path}/publish", json={**publish, "networks": [{**network, "tag": 999}]},
+                       headers=admin).status_code == 400
+    response = client.post(f"{fair_path}/publish", json=publish, headers=admin)
+    assert response.status_code == 201, response.text
+    scope_id = response.json()["id"]
+    assert client.get(f"{prefix}/wifi-scopes", headers=admin).json()[0]["id"] == scope_id
+    assert client.get(f"{prefix}/fair-layouts", headers=admin).json()[0]["scope_id"] == scope_id
+    assert client.post(f"{fair_path}/publish", json=publish, headers=admin).status_code == 409

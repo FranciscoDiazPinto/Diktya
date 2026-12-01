@@ -151,6 +151,8 @@ El inventario, alertas, disponibilidad y planos se implementan en `monitoring.in
 
 `frontend/src/hooks/useNavigation.jsx` controla las rutas por hash; cada controlador mantiene su estado privado. El menú separa Chat, Cambios de red y Carga CSV y Excel. Monitoreo agrupa el resumen, el inventario, las alertas y las otras vistas de consulta autorizadas. Cada vista conserva su ruta por hash. Cambios de red y Carga CSV y Excel comparten el controlador de planes y el formulario montado, con controles visibles según la ruta. `inventory.mjs` y `notifications.mjs` conservan sus contratos y reciben coordinación mediante callbacks del compositor.
 
+En Planos, `fair-layouts.mjs` coordina el alta administrativa de la feria y la selección explícita de recursos. `monitoring.plans` posee la feria, los planos y la ubicación única de cada AP dentro de esa feria. `changes` consulta esos contratos públicos, valida los recursos con los inventarios y guarda el vínculo único al ámbito operativo al habilitar la carga. El compositor añade el ámbito a los selectores de planes en la sesión. La migración 029 conserva los planos generales y sus ubicaciones.
+
 El agente periódico de catálogo de feria lee el inventario UniFi por sitio. `changes.fair_catalog` guarda la lectura inicial y los hallazgos del ámbito. Publicar un hallazgo requiere confirmación administrativa y vuelve a verificar el SSID antes de delegar en `networks.service`. [Flujo de catálogo y cierre](carga-csv.md#catálogo-de-mi-red).
 
 ## Auditoría unificada · HU013

@@ -190,8 +190,9 @@ def get_plans(db: DbDep):
     "required": True, "content": {"image/png": {"schema": {"type": "string", "format": "binary"}},
                                   "image/jpeg": {"schema": {"type": "string", "format": "binary"}}}}})
 def post_plan(db: DbDep, settings: SettingsDep, name: Annotated[str, Query(min_length=1, max_length=120)],
+              fair_id: Annotated[int | None, Query(gt=0)] = None,
               actor: User = Depends(require_plan_manage), content: bytes = Depends(read_plan_body)):
-    return plans.create_plan(db, actor, settings, name, content)
+    return plans.create_plan(db, actor, settings, name, content, fair_id)
 
 
 @router.get("/plans/{plan_id}", response_model=PlanDetail)

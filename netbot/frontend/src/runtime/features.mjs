@@ -130,6 +130,10 @@ export function mountFeatures(root, runtime, navigate) {
     formatDuration: format.formatDuration,
   });
   const inventory = createInventory({
+    onScopeCreated: scope => {
+      ssidPlans.addScope(scope);
+      changePlans.addScope(scope);
+    },
     document,
     window,
     Option,

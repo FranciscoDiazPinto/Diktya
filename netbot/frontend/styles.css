@@ -237,3 +237,26 @@ button { cursor: pointer; }
 .traffic-data summary { cursor: pointer; font-size: 12px; }
 
 @media (max-width: 700px) { .topbar { gap: 10px; } .breadcrumbs { flex: 1; min-width: 0; margin-left: 0; } .breadcrumbs > span, .breadcrumbs > i { display: none; } .breadcrumbs strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .topbar-actions { flex-shrink: 0; gap: 6px; } .mobile-menu { flex-shrink: 0; min-width: 32px; min-height: 32px; } }
+
+#fair-layout, #fair-layout-access {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#fair-layout > h3 { margin-block-start: 0; }
+#fair-layout > label { display: block; }
+#fair-layout summary, #fair-layout-access summary { cursor: pointer; padding-block: .65rem; }
+#fair-layout-access fieldset { min-inline-size: 0; margin-block: .75rem; border: 1px solid var(--line); }
+#fair-layout-access fieldset > div {
+  max-block-size: 13rem;
+  overflow: auto;
+}
+#fair-layout-access fieldset label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-block-size: 3rem;
+  overflow-wrap: anywhere;
+}

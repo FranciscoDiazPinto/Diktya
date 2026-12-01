@@ -511,3 +511,49 @@ describe("React application with the real feature controllers", () => {
     expect(document.querySelector("#reservations-summary")).not.toBeVisible();
   });
 });
+
+it("creates a fair in Plans and exposes its published scope in CSV and Excel", async () => {
+  history.replaceState(null, "", "#coverage");
+  const base = "/api/v1/changes/fair-layouts";
+  const binding = { id: "network-test", name: "Expositores", tag: 20, parent_interface: "igc1" };
+  const fair = { id: 12, name: "Feria de prueba", site_id: "site-test" };
+  const fetcher = mockFetch(admin, (path, options) => {
+    if (path === base) return options.method === "POST" ? response(fair, 201) : response([]);
+    if (path === base + "/sites") return response([{ id: "site-test", name: "Recinto" }]);
+    if (path === base + "/12/options") return response({
+      aps: [{ id: "ap-test", name: "AP Hall" }],
+      networks: [binding],
+      security_profiles: ["lab"],
+      users: [{ id: 40, name: "Operadora" }],
+    });
+    if (path === base + "/12/publish") return response({ id: 19, name: fair.name }, 201);
+  });
+  await login(fetcher, admin);
+  const create = screen.getByText("Nueva feria").closest("details");
+  await act(async () => { create.open = true; });
+  await screen.findByRole("option", { name: "Recinto" });
+  fireEvent.change(screen.getByLabelText("Nombre de la feria (obligatorio)"), {
+    target: { value: fair.name },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Crear feria" }));
+  await screen.findByText(/Carga un plano, selecciona un AP/);
+
+  const access = screen.getByText("3. Habilitar Carga CSV y Excel").closest("details");
+  await act(async () => { access.open = true; });
+  for (const name of ["AP Hall", /Expositores .* VLAN 20/, "lab", "Operadora"]) {
+    fireEvent.click(await screen.findByRole("checkbox", { name }));
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Habilitar carga para la feria" }));
+  await screen.findByText("Feria habilitada en Carga CSV y Excel.");
+  const publish = fetcher.mock.calls.find(([path]) => path === base + "/12/publish")[1];
+  expect(JSON.parse(publish.body)).toEqual({
+    ap_ids: ["ap-test"],
+    networks: [{ id: "network-test", tag: 20, parent_interface: "igc1" }],
+    security_profiles: ["lab"],
+    user_ids: [40],
+  });
+
+  fireEvent.click(screen.getByRole("link", { name: "Carga CSV y Excel" }));
+  expect(within(screen.getByRole("combobox", { name: "Ámbito autorizado" }))
+    .getByRole("option", { name: fair.name })).toHaveValue("19");
+});

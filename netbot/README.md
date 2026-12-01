@@ -78,6 +78,8 @@ qué falta, sin inventar datos. Si una fuente cae, se conserva el último dato c
 desactualizado. `MONITORING_PROVIDER=mock` activa datos simulados solo si se pide de forma
 explícita, y se rotulan como tales. Ver [la guía de la épica](docs/epica-002-monitoreo.md). La
 migración `007_monitoring_inventory` crea las tablas de inventario, alertas y planos.
+La `029_fair_layouts` habilita **Planos → Nueva feria** para asociar planos y AP
+antes de publicar el ámbito de [Carga CSV y Excel](docs/carga-csv.md).
 
 ## Chatbot
 

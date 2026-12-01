@@ -24,6 +24,7 @@ const responses = (path) => {
   if (path.includes('/vlans')) return { items: [{ tag: 20, name: 'Invitados', source: 'unifi' }], total: 1 };
   if (path.endsWith('/image')) return new Blob(['x']);
   if (/\/plans\/\d+$/.test(path)) return { id: 1, placed: [{ device_id: 7, name: 'AP Hall', state: 'offline', x: 0.5, y: 0.25 }], unplaced: [{ device_id: 8, name: 'AP Sur', state: 'online' }] };
+  if (path.endsWith('/fair-layouts')) return [];
   if (path.endsWith('/plans')) return [{ id: 1, name: 'Hall' }];
   return null;
 };

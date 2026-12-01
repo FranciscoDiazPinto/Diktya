@@ -477,6 +477,27 @@ export const CoverageMarkup = memo(function CoverageMarkup() {
             </button>
           </div>
         </div>
+        <section id="fair-layout" hidden aria-labelledby="fair-layout-title">
+          <h3 id="fair-layout-title">Preparación de feria</h3>
+          <label htmlFor="fair-layout-select">Feria</label>
+          <select id="fair-layout-select">
+            <option value="">Planos generales</option>
+          </select>
+          <details id="fair-layout-new">
+            <summary>Nueva feria</summary>
+            <form id="fair-layout-create" aria-labelledby="fair-layout-create-title"
+              method="post" action="/api/v1/changes/fair-layouts" className="chat-controls">
+              <h4 id="fair-layout-create-title">1. Crear feria</h4>
+              <label htmlFor="fair-layout-name">Nombre de la feria (obligatorio)</label>
+              <input id="fair-layout-name" name="name" maxLength="160" required />
+              <label htmlFor="fair-layout-site">Sitio UniFi (obligatorio)</label>
+              <select id="fair-layout-site" name="site_id" required />
+              <button id="fair-layout-create-button" type="submit">Crear feria</button>
+            </form>
+          </details>
+          <button id="fair-layout-refresh" type="button" hidden>Actualizar inventario de AP</button>
+          <p id="fair-layout-status" role="status"></p>
+        </section>
         <form id="plan-form" className="chat-controls" hidden>
           <label htmlFor="plan-name">{"Nombre"}</label>
           <input id="plan-name" maxLength="120" required />
@@ -491,6 +512,19 @@ export const CoverageMarkup = memo(function CoverageMarkup() {
             {"Cargar plano"}
           </button>
         </form>
+        <details id="fair-layout-access" hidden>
+          <summary>3. Habilitar Carga CSV y Excel</summary>
+          <button id="fair-layout-options" type="button">Actualizar opciones</button>
+          <form id="fair-layout-publish" aria-labelledby="fair-layout-publish-title" method="post" hidden>
+            <h4 id="fair-layout-publish-title">Recursos autorizados para la feria</h4>
+            <fieldset><legend>AP ubicados en los planos</legend><div id="fair-layout-aps" /></fieldset>
+            <fieldset><legend>VLAN existentes</legend><div id="fair-layout-networks" /></fieldset>
+            <fieldset><legend>Perfiles de seguridad</legend><div id="fair-layout-profiles" /></fieldset>
+            <fieldset><legend>Operadores autorizados</legend><div id="fair-layout-users" /></fieldset>
+            <button id="fair-layout-publish-button" type="submit">Habilitar carga para la feria</button>
+          </form>
+          <p id="fair-layout-access-status" role="status"></p>
+        </details>
         <p id="plan-status" role="status"></p>
         <div className="plan-layout">
           <div className="plan-stage" id="plan-stage" hidden>

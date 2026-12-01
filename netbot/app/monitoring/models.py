@@ -11,6 +11,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    JSON,
     String,
     Text,
     TypeDecorator,
@@ -157,11 +158,23 @@ class MaintenanceWindow(Base):
     closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
+class FairLayout(Base):
+    __tablename__ = "monitoring_fairs"
+    __table_args__ = (UniqueConstraint("site_id", "name", name="uq_monitoring_fair_site_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    site_id: Mapped[str] = mapped_column(String(160))
+    source: Mapped[str] = mapped_column(String(32))
+    ap_ids: Mapped[list[str]] = mapped_column(JSON)
+
+
 class CoveragePlan(Base):
     __tablename__ = "monitoring_plans"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
+    fair_id: Mapped[int | None] = mapped_column(ForeignKey("monitoring_fairs.id"), index=True)
     content_type: Mapped[str] = mapped_column(String(32))
     width: Mapped[int] = mapped_column(Integer)
     height: Mapped[int] = mapped_column(Integer)
@@ -170,13 +183,14 @@ class CoveragePlan(Base):
 
 
 class DevicePlacement(Base):
-    """Ubicación relativa (0–1) en un plano. Un AP está en un solo plano."""
+    """Ubicación relativa (0–1) en un plano. Un AP tiene una ubicación por feria o en los planos generales."""
 
     __tablename__ = "monitoring_placements"
-    __table_args__ = (UniqueConstraint("device_id", name="uq_monitoring_placement_device"),)
+    __table_args__ = (UniqueConstraint("layout_group", "device_id", name="uq_monitoring_placement_group_device"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     plan_id: Mapped[int] = mapped_column(ForeignKey("monitoring_plans.id", ondelete="CASCADE"), index=True)
     device_id: Mapped[int] = mapped_column(ForeignKey("monitoring_devices.id", ondelete="CASCADE"))
+    layout_group: Mapped[int] = mapped_column(default=0, server_default="0")
     x: Mapped[float] = mapped_column(Float)
     y: Mapped[float] = mapped_column(Float)

@@ -14,10 +14,12 @@ from app.auth.audit import queue_denial, record_event
 from app.auth.permissions import Permission
 from app.auth.access import require_user_permission
 from app.auth.roles import effective_permissions
-from app.auth.service import user_exists, execution_actor
+from app.auth.service import user_exists, execution_actor, list_users
 from app.core.errors import ApplicationError, NotFound, Conflict, InvalidInput, ServiceUnavailable
 from app.core.config import Settings
 from app.monitoring.service import MonitoringService
+from app.monitoring.plans import (create_fair, fair_access_points, fair_metadata, list_fairs,
+                                  refresh_fair_access_points)
 from app.networks.schemas import NetworkCreate
 from app.networks.service import register_verified_fair_network
 from .models import (
@@ -101,15 +103,122 @@ class SsidPlanService:
             statement = statement.join(WifiScopeGrant).where(WifiScopeGrant.user_id == actor.id)
         return [{'id':s.id,'name':s.name,'site_id':s.site_id} for s in self.db.scalars(statement)]
 
-    def save_scope(self, actor, payload: ScopeWrite, scope_id=None, *, copied_from=None):
+    def fair_layouts(self, actor):
+        require_user_permission(self.db, actor, Permission.NETWORKS_MANAGE)
+        published = dict(self.db.execute(select(WifiScope.fair_layout_id, WifiScope.id)
+                           .where(WifiScope.fair_layout_id.is_not(None))).all())
+        return [{**fair, 'scope_id': published.get(fair['id'])} for fair in list_fairs(self.db)]
+
+    async def fair_sites(self, actor):
+        require_user_permission(self.db, actor, Permission.NETWORKS_MANAGE)
+        sites = await self.inventory.sites()
+        require_user_permission(self.db, actor, Permission.NETWORKS_MANAGE)
+        wanted = self.settings.unifi_site
+        if self.settings.unifi_inventory_mode == "api" and not self.settings.unifi_enabled:
+            raise ServiceUnavailable("Habilita el inventario de monitoreo UniFi para ubicar AP en planos.")
+        if self.settings.unifi_inventory_mode == 'mock':
+            return sites
+        # El colector de planos solo mantiene inventario de un sitio.
+        if wanted:
+            return [site for site in sites if wanted in (site['id'], site['reference'])]
+        return sites if len(sites) == 1 else []
+
+    async def create_fair_layout(self, actor, data):
+        if data.site_id not in {site['id'] for site in await self.fair_sites(actor)}:
+            raise InvalidInput('Selecciona el sitio UniFi configurado para monitoreo.')
+        inventory = await self.inventory.read(data.site_id)
+        return create_fair(self.db, actor, data.name, data.site_id, inventory['source'],
+                           [ap['id'] for ap in inventory['aps']])
+
+    async def refresh_fair_layout(self, actor, fair_id):
+        require_user_permission(self.db, actor, Permission.NETWORKS_MANAGE)
+        _, site_id = fair_metadata(self.db, fair_id)
+        if site_id not in {site['id'] for site in await self.fair_sites(actor)}:
+            raise Conflict('El sitio de la feria ya no coincide con el sitio del inventario.')
+        inventory = await self.inventory.read(site_id)
+        refresh_fair_access_points(self.db, actor, fair_id, inventory['source'],
+                                   [ap['id'] for ap in inventory['aps']])
+
+    async def fair_layout_options(self, actor, fair_id):
+        require_user_permission(self.db, actor, Permission.NETWORKS_MANAGE)
+        _, site_id = fair_metadata(self.db, fair_id)
+        if self.db.scalar(select(WifiScope.id).where(WifiScope.fair_layout_id == fair_id)) is not None:
+            raise Conflict('Esta feria ya tiene un ámbito de aprovisionamiento.')
+        if self.settings.monitoring_provider != 'mock' and not self.settings.monitoring_site_id:
+            raise ServiceUnavailable('Configura MONITORING_SITE_ID para vincular las VLAN de OPNsense.')
+        inventory = await self.inventory.read(site_id)
+        response = await self.monitoring.get_vlan_inventory()
+        require_user_permission(self.db, actor, Permission.NETWORKS_MANAGE)
+        vlan_keys = self._vlan_keys(response)
+        placed = fair_access_points(self.db, fair_id)
+        networks = [{'id': network['id'], 'name': network['name'], 'tag': tag, 'parent_interface': parent}
+                    for network in inventory['networks'] for parent, tag in sorted(vlan_keys)
+                    if network['tag'] == tag]
+        profiles = []
+        configured_profiles = self.settings.ssid_security_profiles_json
+        if configured_profiles:
+            try:
+                definitions = json.loads(configured_profiles.get_secret_value())
+                if not isinstance(definitions, dict):
+                    raise ValueError()
+            except ValueError:
+                raise ServiceUnavailable('La configuración de perfiles de seguridad es inválida.') from None
+            for name in sorted(definitions):
+                try:
+                    self.writer.profile(name)
+                except ServiceUnavailable:
+                    continue
+                profiles.append(name)
+        users = [{'id': user.id, 'name': user.full_name or user.email}
+                 for user in list_users(self.db, actor)
+                 if user.is_active and Permission.CHANGES_REQUEST in user.permissions]
+        return {'aps': [ap for ap in inventory['aps'] if ap['id'] in placed],
+                'networks': networks, 'security_profiles': profiles, 'users': users}
+
+    async def publish_fair_layout(self, actor, fair_id, data):
+        options = await self.fair_layout_options(actor, fair_id)
+        if (not set(data.ap_ids) <= {ap['id'] for ap in options['aps']}
+                or not set(data.security_profiles) <= set(options['security_profiles'])
+                or not set(data.user_ids) <= {user['id'] for user in options['users']}):
+            raise InvalidInput('Revisa los AP ubicados, perfiles y operadores disponibles.')
+        network_keys = {(n['id'], n['parent_interface'], n['tag']) for n in options['networks']}
+        if any((n.id, n.parent_interface, n.tag) not in network_keys for n in data.networks):
+            raise InvalidInput('Una de las VLAN seleccionadas ya no coincide con los inventarios.')
+        name, site_id = fair_metadata(self.db, fair_id)
+        try:
+            payload = ScopeWrite(name=name, event_name=name, site_id=site_id,
+                                 monitoring_site_id=self.settings.monitoring_site_id, **data.model_dump())
+        except ValidationError:
+            raise InvalidInput('Selecciona una sola correspondencia por red UniFi y por VLAN de OPNsense.') from None
+        return self.save_scope(actor, payload, fair_layout_id=fair_id)
+
+    def _vlan_keys(self, response):
+        if (response.data is None or response.status.value != 'ok' or response.stale
+                or response.source != self.settings.monitoring_provider
+                or not -5 <= (utc_now()-as_utc(response.collected_at)).total_seconds() <= self.settings.csv_inventory_max_age_seconds):
+            raise ServiceUnavailable('El inventario VLAN no está disponible o vigente.')
+        return {(v.parent_interface, v.tag) for v in response.data}
+
+    def save_scope(self, actor, payload: ScopeWrite, scope_id=None, *, copied_from=None, fair_layout_id=None):
         require_user_permission(self.db, actor, Permission.NETWORKS_MANAGE)
         if any(not user_exists(self.db, i) for i in payload.user_ids):
             raise InvalidInput('Uno de los usuarios no existe.')
-        scope = self.db.get(WifiScope, scope_id) if scope_id else WifiScope()
+        scope = self.db.get(WifiScope, scope_id) if scope_id else WifiScope(fair_layout_id=fair_layout_id)
         if scope is None: raise NotFound('Ámbito no encontrado.')
+        if scope.fair_layout_id is not None and scope_id is not None:
+            fair_name, fair_site = fair_metadata(self.db, scope.fair_layout_id)
+            if payload.site_id != fair_site or payload.event_name != fair_name:
+                raise InvalidInput('El sitio y el evento deben coincidir con la feria de los planos.')
         scope.name, scope.site_id = payload.name, payload.site_id
         scope.resources = payload.model_dump(exclude={'name','site_id','user_ids'})
-        self.db.add(scope); self.db.flush()
+        self.db.add(scope)
+        try:
+            self.db.flush()
+        except IntegrityError:
+            self.db.rollback()
+            if fair_layout_id is None:
+                raise
+            raise Conflict('Esta feria ya tiene un ámbito de aprovisionamiento.') from None
         self.db.execute(delete(WifiScopeGrant).where(WifiScopeGrant.scope_id == scope.id))
         self.db.add_all([WifiScopeGrant(scope_id=scope.id, user_id=i) for i in sorted(set(payload.user_ids))])
         record_event(self.db, 'wifi.scope.saved', actor_id=actor.id,
@@ -153,11 +262,7 @@ class SsidPlanService:
         scope = self.scope(actor, scope_id)  # revocación durante esperas
         if scope.resources != resources or scope.site_id != site_id:
             raise Conflict('Cambió el ámbito. Vuelve a consultar.')
-        if (response.data is None or response.status.value != 'ok' or response.stale
-                or response.source != self.settings.monitoring_provider
-                or not -5 <= (utc_now()-as_utc(response.collected_at)).total_seconds() <= self.settings.csv_inventory_max_age_seconds):
-            raise ServiceUnavailable('El inventario VLAN no está disponible o vigente.')
-        vlan_keys={(v.parent_interface,v.tag) for v in response.data}
+        vlan_keys = self._vlan_keys(response)
         remote_networks={n['id']:n for n in remote['networks']}
         bindings=[n for n in resources['networks'] if n['id'] in remote_networks
                   and remote_networks[n['id']]['tag']==n['tag'] and (n['parent_interface'],n['tag']) in vlan_keys]

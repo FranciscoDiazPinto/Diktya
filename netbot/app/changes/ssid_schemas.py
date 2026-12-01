@@ -14,6 +14,18 @@ class NetworkBinding(Strict):
     tag: int = Field(ge=1, le=4094)
 
 
+class FairLayoutCreate(Strict):
+    name: str = Field(min_length=1, max_length=160)
+    site_id: str = Field(min_length=1, max_length=160)
+
+
+class FairLayoutPublish(Strict):
+    ap_ids: list[str] = Field(min_length=1, max_length=100)
+    networks: list[NetworkBinding] = Field(min_length=1, max_length=500)
+    security_profiles: list[str] = Field(min_length=1, max_length=100)
+    user_ids: list[int] = Field(default_factory=list, max_length=500)
+
+
 class ScopeWrite(Strict):
     name: str = Field(min_length=1, max_length=160)
     site_id: str = Field(min_length=1, max_length=160)

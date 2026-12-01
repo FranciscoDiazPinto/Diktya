@@ -51,7 +51,11 @@ Desde netbot: `.venv/bin/python -m pytest -q` y `node --test frontend/tests/*.te
 
 ## Planes SSID por chat y CSV (rama chatbot)
 
-Admin y técnico/operador pueden preparar creaciones de SSID sobre VLAN existentes, seleccionando AP explícitos. El administrador configura ámbitos por `POST /api/v1/changes/wifi-scopes` (consultar el prefijo vigente en `/docs`): sitio UniFi, evento, AP autorizados, correspondencias Network ID ↔ interfaz/tag OPNsense, perfiles de seguridad y usuarios autorizados. La concesión no deriva de la asignación a una red de soporte. El panel carga únicamente recursos autorizados presentes en ambos inventarios.
+Un administrador puede configurar el primer ámbito desde **Monitoreo → Planos → Nueva feria**. Elige el sitio UniFi del colector, crea la feria, carga uno o más planos PNG o JPEG y ubica los AP del sitio. Si se incorporan equipos posteriormente, usa **Actualizar inventario de AP**. Los equipos aparecen cuando el colector ya los ha registrado. La feria y sus planos se pueden retomar después desde el selector de la vista.
+
+En **Habilitar Carga CSV y Excel**, selecciona los AP ubicados, las correspondencias entre redes UniFi y VLAN existentes de OPNsense, los perfiles configurados y el personal autorizado. La habilitación exige al menos un AP, una VLAN y un perfil. Netbot vuelve a consultar los inventarios y guarda el ámbito localmente. Este paso no ejecuta cambios de red. Se requiere la migración `029_fair_layouts`; los planos anteriores siguen disponibles en **Planos generales**.
+
+Admin y técnico/operador pueden preparar creaciones de SSID sobre VLAN existentes, seleccionando AP explícitos. Los ámbitos existentes también se pueden administrar por API (`/api/v1/changes/wifi-scopes`). La concesión no deriva de la asignación a una red de soporte. El panel carga únicamente recursos autorizados presentes en ambos inventarios.
 
 Las herramientas del chat consultan ámbitos/opciones y proponen; no escriben infraestructura ni confirman planes. El usuario prepara y confirma desde el panel. Los planes privados persisten con revisión, caducidad, filas seleccionadas y resultados. El CSV SSID conserva `parent_interface,tag,event_name,purpose,ssid`; AP y perfil se eligen explícitamente en el panel. Es independiente de la reserva CSV local previa, que continúa restringida a admin.
 

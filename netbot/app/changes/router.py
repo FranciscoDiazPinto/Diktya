@@ -195,6 +195,8 @@ from .ssid_schemas import (
     PlanRevision,
     ScopeWrite,
     FairSuccessor,
+    FairLayoutCreate,
+    FairLayoutPublish,
     SsidProposal,
     SsidCsv,
     SsidWorkbook,
@@ -207,6 +209,43 @@ from .ssid_schemas import (
 from .dependencies import get_restart_service
 from .restart_service import DeviceRestartService
 from .reconciliation import reconcile_plan
+
+
+require_fair_manage = require_permission(Permission.NETWORKS_MANAGE.value)
+
+
+@router.get('/fair-layouts')
+def fair_layouts(actor: User = Depends(require_fair_manage), service: SsidPlanService = Depends(get_ssid_service)):
+    return service.fair_layouts(actor)
+
+
+@router.get('/fair-layouts/sites')
+async def fair_sites(actor: User = Depends(require_fair_manage), service: SsidPlanService = Depends(get_ssid_service)):
+    return await service.fair_sites(actor)
+
+
+@router.post('/fair-layouts', status_code=201)
+async def create_fair_layout(payload: FairLayoutCreate, actor: User = Depends(require_fair_manage),
+                             service: SsidPlanService = Depends(get_ssid_service)):
+    return await service.create_fair_layout(actor, payload)
+
+
+@router.post('/fair-layouts/{fair_id}/refresh', status_code=204)
+async def refresh_fair_layout(fair_id: int, actor: User = Depends(require_fair_manage),
+                              service: SsidPlanService = Depends(get_ssid_service)):
+    await service.refresh_fair_layout(actor, fair_id)
+
+
+@router.get('/fair-layouts/{fair_id}/options')
+async def fair_layout_options(fair_id: int, actor: User = Depends(require_fair_manage),
+                              service: SsidPlanService = Depends(get_ssid_service)):
+    return await service.fair_layout_options(actor, fair_id)
+
+
+@router.post('/fair-layouts/{fair_id}/publish', status_code=201)
+async def publish_fair_layout(fair_id: int, payload: FairLayoutPublish, actor: User = Depends(require_fair_manage),
+                              service: SsidPlanService = Depends(get_ssid_service)):
+    return await service.publish_fair_layout(actor, fair_id, payload)
 
 
 @router.get('/wifi-scopes')

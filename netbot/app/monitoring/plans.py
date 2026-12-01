@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.errors import Conflict, InvalidInput, NotFound, PayloadTooLarge
 
 from .inventory import configured_sources
-from .models import CoveragePlan, DevicePlacement, MonitoredDevice
+from .models import CoveragePlan, DevicePlacement, FairLayout, MonitoredDevice
 from .schemas import DeviceState, PlacedAccessPoint, PlacementWrite, PlanDetail, PlanRead, UnplacedAccessPoint
 
 MAX_DIMENSION = 20_000
@@ -45,7 +45,7 @@ def list_plans(db: Session) -> list[PlanRead]:
     return [PlanRead.model_validate(plan) for plan in db.scalars(select(CoveragePlan).order_by(CoveragePlan.id.desc()))]
 
 
-def create_plan(db: Session, actor: User, settings: Settings, name: str, content: bytes) -> PlanRead:
+def create_plan(db: Session, actor: User, settings: Settings, name: str, content: bytes, fair_id: int | None = None) -> PlanRead:
     require_user_permission(db, actor, Permission.NETWORKS_MANAGE)
     name = name.strip()
     if not 1 <= len(name) <= 120:
@@ -53,7 +53,9 @@ def create_plan(db: Session, actor: User, settings: Settings, name: str, content
     if len(content) > settings.monitoring_plan_max_bytes:
         raise PayloadTooLarge("La imagen supera el tamaño máximo permitido.")
     content_type, width, height = sniff_image(content)
-    plan = CoveragePlan(name=name, content_type=content_type, width=width, height=height, content=content,
+    if fair_id is not None:
+        _get_fair(db, fair_id)
+    plan = CoveragePlan(fair_id=fair_id, name=name, content_type=content_type, width=width, height=height, content=content,
                         created_at=datetime.now(timezone.utc))
     db.add(plan)
     db.commit()
@@ -75,10 +77,15 @@ def plan_detail(db: Session, settings: Settings, plan_id: int) -> PlanDetail:
     placed = db.execute(
         select(DevicePlacement, MonitoredDevice).join(MonitoredDevice, MonitoredDevice.id == DevicePlacement.device_id)
         .where(DevicePlacement.plan_id == plan_id, MonitoredDevice.source.in_(sources))).all()
-    unplaced = db.scalars(select(MonitoredDevice).where(
+    available = select(MonitoredDevice).where(
         MonitoredDevice.source.in_(sources), MonitoredDevice.device_type == "ap",
-        MonitoredDevice.missing_since.is_(None), MonitoredDevice.id.notin_(select(DevicePlacement.device_id)))
-        .order_by(MonitoredDevice.name))
+        MonitoredDevice.missing_since.is_(None), MonitoredDevice.id.notin_(select(DevicePlacement.device_id).where(
+            DevicePlacement.layout_group == (plan.fair_id or 0))))
+    if plan.fair_id is not None:
+        fair = _get_fair(db, plan.fair_id)
+        available = available.where(MonitoredDevice.source == fair.source,
+                                    MonitoredDevice.external_id.in_(fair.ap_ids))
+    unplaced = db.scalars(available.order_by(MonitoredDevice.name))
     return PlanDetail(
         **PlanRead.model_validate(plan).model_dump(),
         placed=[PlacedAccessPoint(device_id=device.id, name=device.name, x=spot.x, y=spot.y,
@@ -101,16 +108,23 @@ def delete_plan(db: Session, actor: User, plan_id: int) -> None:
 def place_device(db: Session, actor: User, settings: Settings, plan_id: int, device_id: int,
                  position: PlacementWrite) -> None:
     require_user_permission(db, actor, Permission.NETWORKS_MANAGE)
-    if db.get(CoveragePlan, plan_id) is None:
+    plan = db.get(CoveragePlan, plan_id)
+    if plan is None:
         raise NotFound("Plano no encontrado.")
     device = db.get(MonitoredDevice, device_id)
     if device is None or device.source not in configured_sources(settings):
         raise NotFound("Dispositivo no encontrado.")
     if device.device_type != "ap":
         raise InvalidInput("Solo se pueden ubicar puntos de acceso.")
-    placement = db.scalar(select(DevicePlacement).where(DevicePlacement.device_id == device_id))
+    if plan.fair_id is not None:
+        fair = _get_fair(db, plan.fair_id)
+        if device.source != fair.source or device.external_id not in fair.ap_ids:
+            raise InvalidInput("El AP no pertenece al inventario del sitio de la feria.")
+    group = plan.fair_id or 0
+    placement = db.scalar(select(DevicePlacement).where(
+        DevicePlacement.device_id == device_id, DevicePlacement.layout_group == group))
     if placement is None:
-        placement = DevicePlacement(device_id=device_id)
+        placement = DevicePlacement(device_id=device_id, layout_group=group)
         db.add(placement)
     placement.plan_id, placement.x, placement.y = plan_id, position.x, position.y
     try:
@@ -127,4 +141,50 @@ def remove_placement(db: Session, actor: User, plan_id: int, device_id: int) -> 
     if placement is None:
         raise NotFound("El AP no está ubicado en este plano.")
     db.delete(placement)
+    db.commit()
+
+
+def _get_fair(db: Session, fair_id: int) -> FairLayout:
+    fair = db.get(FairLayout, fair_id)
+    if fair is None:
+        raise NotFound("Feria no encontrada.")
+    return fair
+
+
+def list_fairs(db: Session) -> list[dict]:
+    return [{"id": fair.id, "name": fair.name, "site_id": fair.site_id}
+            for fair in db.scalars(select(FairLayout).order_by(FairLayout.id.desc()))]
+
+
+def create_fair(db: Session, actor: User, name: str, site_id: str, source: str, ap_ids: list[str]) -> dict:
+    require_user_permission(db, actor, Permission.NETWORKS_MANAGE)
+    fair = FairLayout(name=name, site_id=site_id, source=source, ap_ids=ap_ids)
+    db.add(fair)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise Conflict("Ya existe una feria con ese nombre en este sitio.") from None
+    return {"id": fair.id, "name": fair.name, "site_id": fair.site_id}
+
+
+def fair_access_points(db: Session, fair_id: int) -> set[str]:
+    fair = _get_fair(db, fair_id)
+    return set(db.scalars(select(MonitoredDevice.external_id)
+        .join(DevicePlacement, DevicePlacement.device_id == MonitoredDevice.id)
+        .join(CoveragePlan, CoveragePlan.id == DevicePlacement.plan_id)
+        .where(CoveragePlan.fair_id == fair_id, MonitoredDevice.source == fair.source)))
+
+
+def fair_metadata(db: Session, fair_id: int) -> tuple[str, str]:
+    fair = _get_fair(db, fair_id)
+    return fair.name, fair.site_id
+
+
+def refresh_fair_access_points(db: Session, actor: User, fair_id: int, source: str, ap_ids: list[str]) -> None:
+    require_user_permission(db, actor, Permission.NETWORKS_MANAGE)
+    fair = _get_fair(db, fair_id)
+    if source != fair.source:
+        raise Conflict("La fuente de UniFi cambió desde que se creó la feria.")
+    fair.ap_ids = ap_ids
     db.commit()

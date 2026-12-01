@@ -378,6 +378,7 @@ class InventorySummary(NetbotModel):
 
 class PlanRead(OrmModel):
     id: int
+    fair_id: int | None = None
     name: str
     content_type: str
     width: int

@@ -398,5 +398,11 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
       catch(error) {if(isChatCurrent(context)) {card.append(textNode('p',error.message));button.disabled=false;}}
     });card.append(button);chatMessages.append(card);
   }
-  return {reset,configureUser,renderProposal,refresh};
+  function addScope(newScope) {
+    if (panel.hidden || [...scope.options].some(option => option.value === String(newScope.id))) return;
+    scope.append(new Option(newScope.name, newScope.id));
+    if (!scope.value) $('#ssid-status').textContent = 'Selecciona un ámbito para consultar AP y VLAN autorizados.';
+  }
+
+  return {reset,configureUser,renderProposal,refresh,addScope};
 }

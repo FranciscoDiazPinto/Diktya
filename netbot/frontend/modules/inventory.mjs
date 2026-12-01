@@ -1,5 +1,6 @@
 // Inventario persistido: resumen, dispositivos, alertas, SSID/VLAN y planos de cobertura.
 // Solo lectura salvo la gestión de planos. El texto externo se inserta con textContent.
+import { createFairLayouts } from './fair-layouts.mjs';
 import { formatBytes } from './format.mjs';
 
 const PAGE_SIZE = 25;
@@ -9,7 +10,7 @@ const TYPE_LABELS = { ap: 'AP', switch: 'Switch', gateway: 'Gateway', firewall: 
 const STATE_PILL = { online: 'ok', degraded: 'warn', offline: 'block', maintenance: 'off', unknown: 'off' };
 const SOURCE_LABELS = { opnsense: 'OPNsense', unifi: 'UniFi', mock: 'Simulador' };
 
-export function createInventory({ document, window, Option, state, api, textNode }) {
+export function createInventory({ document, window, Option, state, api, textNode, onScopeCreated }) {
   const $ = (selector) => document.querySelector(selector);
   const MONITORING = '/api/v1/monitoring';
   const local = { timer: null, offset: 0, canManage: false, plan: null, planUrl: null, selected: null, planToken: 0, hasData: false };
@@ -24,8 +25,32 @@ export function createInventory({ document, window, Option, state, api, textNode
   function row(...cells) { const tr = document.createElement('tr'); tr.append(...cells); return tr; }
   function emptyRow(colspan, message) { const td = textNode('td', message, 'empty-state'); td.colSpan = colspan; return row(td); }
 
+  const fairs = createFairLayouts({
+    document, Option, state, api, onScopeCreated,
+    onRefresh: () => local.plan ? openPlan(local.plan.id) : loadPlans(),
+    onSelect: () => {
+      clearPlan();
+      $('#plan-form').reset?.();
+      $('#plan-select').replaceChildren(new Option('Selecciona un plano', ''));
+      return loadPlans();
+    },
+  });
+
+  function clearPlan() {
+    local.planToken += 1;
+    local.plan = null;
+    local.selected = null;
+    releaseImage();
+    $('#plan-stage').hidden = true;
+    $('#plan-delete').hidden = true;
+    $('#plan-unplaced').replaceChildren();
+    $('#plan-detail').replaceChildren(textNode('p', 'Selecciona un AP.', 'empty-state'));
+    $('#plan-status').textContent = '';
+  }
+
   function reset() {
     stop();
+    fairs.reset();
     setWirelessVisible(false);
     wireless = null;
     traffic.clear();
@@ -39,6 +64,7 @@ export function createInventory({ document, window, Option, state, api, textNode
     $('#plan-markers').replaceChildren();
     $('#plan-unplaced').replaceChildren();
     $('#plan-status').textContent = '';
+    $('#plan-upload').disabled = false;
   }
 
   function stop() { if (local.timer) window.clearInterval(local.timer); local.timer = null; }
@@ -51,7 +77,7 @@ export function createInventory({ document, window, Option, state, api, textNode
     $('#plan-delete').hidden = true;
     if (!allowed) { stop(); return Promise.resolve(); }
     local.timer = window.setInterval(refresh, POLL_MS);
-    return Promise.all([refresh(), loadPlans()]);
+    return Promise.all([refresh(), fairs.configure(local.canManage).then(() => loadPlans())]);
   }
 
   async function refresh() {
@@ -238,15 +264,16 @@ export function createInventory({ document, window, Option, state, api, textNode
   }
 
   async function loadPlans(selectId) {
-    const session = state.session;
+    const session = state.session, fairId = fairs.selectedId();
     try {
       const plans = await api.authedRequest(`${MONITORING}/plans`);
-      if (session !== state.session) return;
+      if (session !== state.session || fairId !== fairs.selectedId()) return;
       const select = $('#plan-select');
-      select.replaceChildren(new Option('Selecciona un plano', ''), ...plans.map((plan) => new Option(plan.name, String(plan.id))));
+      select.replaceChildren(new Option('Selecciona un plano', ''), ...plans.filter(plan => !local.canManage || (plan.fair_id ?? null) === fairId)
+        .map(plan => new Option(plan.name, String(plan.id))));
       if (selectId) { select.value = String(selectId); await openPlan(selectId, true); }
     } catch (error) {
-      if (session === state.session) $('#plan-status').textContent = error.message;
+      if (session === state.session && fairId === fairs.selectedId()) $('#plan-status').textContent = error.message;
     }
   }
 
@@ -292,12 +319,13 @@ export function createInventory({ document, window, Option, state, api, textNode
   }
 
   async function selectDevice(id) {
-    const session = state.session;
+    const session = state.session, planId = local.plan?.id;
+    const current = () => session === state.session && local.plan?.id === planId && local.selected === id;
     local.selected = id;
     renderPlan();
     try {
       const device = await api.authedRequest(`${MONITORING}/devices/${id}`);
-      if (session !== state.session || local.selected !== id) return;
+      if (!current()) return;
       const lines = [textNode('p', device.name), textNode('p', `${TYPE_LABELS[device.device_type]} · ${STATE_LABELS[device.state]}`),
         textNode('p', `IP: ${device.ip_address || '–'}`), textNode('p', `Modelo: ${device.model || '–'}`),
         textNode('p', `Visto: ${dateTime(device.last_online_at)}`),
@@ -313,26 +341,34 @@ export function createInventory({ document, window, Option, state, api, textNode
       }
       $('#plan-detail').replaceChildren(...lines);
     } catch (error) {
-      if (session === state.session) $('#plan-status').textContent = error.message;
+      if (current()) $('#plan-status').textContent = error.message;
     }
   }
 
   async function place(x, y) {
     const id = local.selected;
     if (!local.canManage || !id || !local.plan) return;
+    const session = state.session, token = local.planToken, planId = local.plan.id;
+    const current = () => session === state.session && token === local.planToken;
     const clamp = (value) => Math.min(Math.max(value, 0), 1);
     try {
-      await api.authedRequest(`${MONITORING}/plans/${local.plan.id}/placements/${id}`, { method: 'PUT', body: JSON.stringify({ x: clamp(x), y: clamp(y) }) });
-      await openPlan(local.plan.id);
-    } catch (error) { $('#plan-status').textContent = error.message; }
+      await api.authedRequest(`${MONITORING}/plans/${planId}/placements/${id}`, { method: 'PUT', body: JSON.stringify({ x: clamp(x), y: clamp(y) }) });
+      if (!current()) return;
+      await openPlan(planId);
+      if (session === state.session && local.plan?.id === planId && local.selected === id) await selectDevice(id);
+    } catch (error) { if (current()) $('#plan-status').textContent = error.message; }
   }
 
   async function removePlacement(id) {
+    if (!local.plan) return;
+    const session = state.session, token = local.planToken, planId = local.plan.id;
+    const current = () => session === state.session && token === local.planToken;
     try {
-      await api.authedRequest(`${MONITORING}/plans/${local.plan.id}/placements/${id}`, { method: 'DELETE' });
-      await openPlan(local.plan.id);
-      await selectDevice(id);
-    } catch (error) { $('#plan-status').textContent = error.message; }
+      await api.authedRequest(`${MONITORING}/plans/${planId}/placements/${id}`, { method: 'DELETE' });
+      if (!current()) return;
+      await openPlan(planId);
+      if (session === state.session && local.plan?.id === planId && local.selected === id) await selectDevice(id);
+    } catch (error) { if (current()) $('#plan-status').textContent = error.message; }
   }
 
   $('#plan-stage').addEventListener('click', (event) => {
@@ -342,42 +378,45 @@ export function createInventory({ document, window, Option, state, api, textNode
 
   $('#plan-select').addEventListener('change', () => {
     const id = $('#plan-select').value;
-    local.selected = null;
-    if (id) { openPlan(Number(id), true); return; }
-    local.plan = null; local.planToken += 1;
-    releaseImage();
-    $('#plan-stage').hidden = true; $('#plan-delete').hidden = true;
-    $('#plan-unplaced').replaceChildren();
+    clearPlan();
+    if (id) openPlan(Number(id), true);
   });
 
   $('#plan-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const file = $('#plan-file').files?.[0];
     if (!file || !['image/png', 'image/jpeg'].includes(file.type)) { $('#plan-status').textContent = 'Selecciona una imagen PNG o JPEG.'; return; }
-    const session = state.session;
+    const session = state.session, fairId = fairs.selectedId();
+    $('#plan-upload').disabled = true;
     try {
       const body = new Uint8Array(await file.arrayBuffer());
       const name = encodeURIComponent($('#plan-name').value.trim());
-      const plan = await api.authedRequest(`${MONITORING}/plans?name=${name}`, { method: 'POST', headers: { 'Content-Type': file.type }, body });
-      if (session !== state.session) return;
-      $('#plan-status').textContent = 'Plano cargado.';
+      if (session !== state.session || fairId !== fairs.selectedId()) return;
+      const group = fairId === null ? '' : `&fair_id=${fairId}`;
+      const plan = await api.authedRequest(`${MONITORING}/plans?name=${name}${group}`, { method: 'POST', headers: { 'Content-Type': file.type }, body });
+      if (session !== state.session || fairId !== fairs.selectedId()) return;
+      clearPlan();
+      $('#plan-status').textContent = 'Plano cargado. Selecciona un AP y márcalo en el plano.';
       $('#plan-form').reset?.();
       await loadPlans(plan.id);
     } catch (error) {
-      if (session === state.session) $('#plan-status').textContent = error.message;
+      if (session === state.session && fairId === fairs.selectedId()) $('#plan-status').textContent = error.message;
+    } finally {
+      if (session === state.session) $('#plan-upload').disabled = false;
     }
   });
 
   $('#plan-delete').addEventListener('click', async () => {
     if (!local.plan) return;
+    const session = state.session, token = local.planToken;
+    const current = () => session === state.session && token === local.planToken;
     try {
       await api.authedRequest(`${MONITORING}/plans/${local.plan.id}`, { method: 'DELETE' });
-      local.plan = null; local.selected = null; local.planToken += 1;
-      releaseImage();
-      $('#plan-stage').hidden = true; $('#plan-delete').hidden = true;
-      $('#plan-unplaced').replaceChildren();
-      await loadPlans();
-    } catch (error) { $('#plan-status').textContent = error.message; }
+      if (current()) {
+        clearPlan();
+        await loadPlans();
+      }
+    } catch (error) { if (current()) $('#plan-status').textContent = error.message; }
   });
 
   for (const selector of wirelessFilters) $(selector).addEventListener('change', renderWireless);
