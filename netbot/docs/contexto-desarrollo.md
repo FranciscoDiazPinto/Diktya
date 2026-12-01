@@ -845,3 +845,28 @@ HU003 tiene pruebas HTTP de rechazo por falta de sesión o permisos en el cierre
 HU002 y HU016 cuentan con recorridos locales de validación. En Usuarios se comprobó error por campo y foco en alta y edición. En Tickets se comprobó autoasignación, comentario, rechazo del motivo insuficiente y cierre con historial que identifica fecha y actor para gestión. Se probaron los controladores en Chrome con registros sintéticos y los contratos en las suites de autenticación y tickets. La aceptación formal sigue sujeta a revisión de pares.
 
 HU019 presenta estados diferenciados en Estado del sistema para configuración ausente, credencial rechazada, límite de uso y tiempo de espera. El diagnóstico del proveedor se muestra sin esperar la lectura de agentes. Las pruebas locales simulan las respuestas y cubren actualizaciones concurrentes. La comprobación con el proveedor del despliegue sigue pendiente.
+
+### Evidencia de pruebas de mutación del aprovisionamiento
+
+El 1 de diciembre de 2026 se evaluó el commit `465243f` con Python 3.12 y pytest. Las pruebas corrieron en una copia temporal del código versionado, con SQLite, controladores simulados y cuentas ficticias. Se aplicó una mutación por vez y se restauró el archivo antes de la siguiente ejecución. No se usaron equipos ni credenciales operativas.
+
+| ID | Regla y modificación temporal | Prueba existente | Fallo observado |
+| --- | --- | --- | --- |
+| M01 | En `confirmed_ids` de `app/changes/queue.py`, retirar el filtro `model.status == "confirmed"`. | `tests/test_ssid_vlan_change.py::test_confirmed_vlan_batch_queues_only_the_next_row` | La cola debía quedar vacía al pasar la primera fila a `uncertain`. El mutante devolvió una fila. |
+| M02 | En `authorized_scope` de `app/changes/ssid_service.py`, reemplazar la condición de denegación por `if scope is None:`. | `tests/test_ssid_plans.py::test_technician_cannot_configure_scopes_or_use_unassigned_scope` | Tras quitar la asignación al técnico, la API devolvió 201 en vez de 404 al intentar crear el plan. |
+| M03 | En `SsidPlanService.validate`, reemplazar por `if False:` la condición que rechaza un `proposal.network_id` ausente de `options['networks']`. | `tests/test_ssid_plans.py::test_scope_resources_are_revalidated_on_api[network_id-foreign-network]` | Una red ajena al inventario autorizado obtuvo 201 en vez de 409. |
+| M04 | En `execute_vlan_change`, sustituir el cálculo de `outcome` después de verificar el cambio por `outcome = 'completed'`. | `tests/test_ssid_vlan_change.py::test_h10_v11_restores_the_confirmed_previous_vlan_when_verification_fails` | Cuando falla la verificación, se esperaba `rolled_back`. El mutante devolvió `completed`. |
+
+**Resultado.** La línea base pasó con 4 pruebas. Cada ejecución mutada produjo una falla de aserción en la prueba indicada y salió con código 1. Tras restaurar el código volvieron a pasar las 4 pruebas. Se detectaron **4 de 4 mutantes manuales seleccionados**. El resultado se limita a estas cuatro reglas y a las condiciones de los ensayos.
+
+Para reproducir, preparar una copia limpia del commit y ejecutar desde `netbot/`, con las dependencias del proyecto instaladas:
+
+```sh
+python -m pytest -q \
+  'tests/test_ssid_vlan_change.py::test_confirmed_vlan_batch_queues_only_the_next_row' \
+  'tests/test_ssid_plans.py::test_technician_cannot_configure_scopes_or_use_unassigned_scope' \
+  'tests/test_ssid_plans.py::test_scope_resources_are_revalidated_on_api[network_id-foreign-network]' \
+  'tests/test_ssid_vlan_change.py::test_h10_v11_restores_the_confirmed_previous_vlan_when_verification_fails'
+```
+
+Después, aplicar cada modificación en la copia aislada, ejecutar solo su prueba con `--tb=short` y restaurar el archivo. Repetir el comando completo para verificar la restauración. Para anexar una salida de pytest a la entrega, basta con conservar la aserción fallida y el resumen de la ejecución.

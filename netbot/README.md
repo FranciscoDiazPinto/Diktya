@@ -169,6 +169,8 @@ Flujo común de creación de SSID, cambio de VLAN y reinicio: **propuesta → co
 - El orquestador registra el estado de cada agente (`GET /api/v1/agents/status`) y sus trazas (`/api/v1/agents/events`); tres ciclos fallidos seguidos abren un ticket. Los fallos de verificación o rollback abren tickets de criticidad Alta o Crítica.
 - Auditoría: solicitud, confirmación, ejecución y resultado quedan en la tabla inmutable. El técnico consulta sus propias acciones en `GET /api/v1/audit/mine`.
 
+Para evaluar el portal y registrar evidencias, consultar el [plan de pruebas de entrega](docs/plan-pruebas-e2e.md).
+
 ## Despliegue en contenedores
 
 ```sh
