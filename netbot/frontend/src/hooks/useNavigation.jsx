@@ -59,8 +59,9 @@ export const allowedViews = (user) =>
   );
 export function useNavigation(user) {
   const allowed = useMemo(() => allowedViews(user), [user]);
-  const fallback = allowed.some(([key]) => key === "chat") ? "chat"
-    : allowed.some(([key]) => key === "overview") ? "overview" : "account";
+  const fallback = ["overview", "chat", "account"].find((key) =>
+    allowed.some(([view]) => view === key),
+  );
   const resolve = useCallback(() => {
     const key = location.hash.slice(1);
     return allowed.some((v) => v[0] === key) ? key : fallback;

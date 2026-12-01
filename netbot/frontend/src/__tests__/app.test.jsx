@@ -557,3 +557,10 @@ it("creates a fair in Plans and exposes its published scope in CSV and Excel", a
   expect(within(screen.getByRole("combobox", { name: "Ámbito autorizado" }))
     .getByRole("option", { name: fair.name })).toHaveValue("19");
 });
+
+it("opens Resumen after login from the root for a monitoring user", async () => {
+  history.replaceState(null, "", location.pathname + location.search);
+  await login(mockFetch(admin), admin);
+  expect(location.hash).toBe("#overview");
+  expect(screen.getByRole("link", { name: "Resumen" })).toHaveAttribute("aria-current", "page");
+});
