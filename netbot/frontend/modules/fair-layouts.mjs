@@ -4,7 +4,7 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
   const $ = id => document.querySelector('#' + id);
   const panel = $('fair-layout');
   // The coverage view is mounted with the inventory runtime.
-  if (!panel) return { reset() {}, async configure() {}, selectedId: () => null };
+  if (!panel) return { reset() {}, async configure() {}, async openFair() {}, selectedId: () => null };
   const select = $('fair-layout-select');
   const create = $('fair-layout-create');
   const site = $('fair-layout-site');
@@ -13,8 +13,10 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
   const status = $('fair-layout-status');
   const accessStatus = $('fair-layout-access-status');
   const refresh = $('fair-layout-refresh');
+  const openCsv = $('fair-layout-open-csv');
+  const steps = ['create', 'plan', 'access'].map(step => $('fair-layout-step-' + step));
   const groups = ['aps', 'networks', 'profiles', 'users'];
-  let fairs = [], selectionVersion = 0, requestVersion = 0;
+  let fairs = [], selectionVersion = 0, requestVersion = 0, listVersion = 0;
 
   const selectedId = () => Number(select.value) || null;
   const selectedFair = () => fairs.find(fair => fair.id === selectedId());
@@ -22,12 +24,21 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     method: 'POST', body: JSON.stringify(data),
   });
 
+  function showStep(index) {
+    steps.forEach((step, position) => {
+      if (position === index) step.setAttribute('aria-current', 'step');
+      else step.removeAttribute?.('aria-current');
+    });
+  }
+
   function reset() {
     selectionVersion += 1;
     requestVersion += 1;
+    listVersion += 1;
     fairs = [];
     select.disabled = refresh.disabled = false;
-    refresh.hidden = true;
+    refresh.hidden = openCsv.hidden = true;
+    showStep(0);
     select.replaceChildren(new Option('Planos generales', ''));
     site.replaceChildren();
     create.reset?.();
@@ -44,15 +55,18 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
   async function configure(canManage) {
     panel.hidden = !canManage;
     if (!canManage) return;
-    const session = state.session;
+    const session = state.session, version = ++listVersion;
+    const current = () => session === state.session && version === listVersion;
     try {
       const result = await api.authedRequest(ENDPOINT);
-      if (session !== state.session) return;
+      if (!current()) return;
+      const previous = selectedId();
       fairs = result;
       select.replaceChildren(new Option('Planos generales', ''),
         ...fairs.map(fair => new Option(fair.name, fair.id)));
+      if (fairs.some(fair => fair.id === previous)) select.value = String(previous);
     } catch (error) {
-      if (session === state.session) status.textContent = error.message;
+      if (current()) status.textContent = error.message;
     }
   }
 
@@ -60,13 +74,15 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     selectionVersion += 1;
     const fair = selectedFair();
     refresh.hidden = !fair;
+    openCsv.hidden = !fair?.scope_id;
+    showStep(fair?.scope_id ? 2 : fair ? 1 : 0);
     access.hidden = !fair || Boolean(fair.scope_id);
     access.open = false;
     publish.hidden = true;
     accessStatus.textContent = '';
     for (const group of groups) $('fair-layout-' + group).replaceChildren();
     status.textContent = fair?.scope_id ? 'Feria habilitada en Carga CSV y Excel.'
-      : fair ? '2. Carga un plano, selecciona un AP y marca su ubicación.' : '';
+      : fair ? 'Carga un plano, selecciona un AP y marca su ubicación. Después abre Habilitar Carga CSV y Excel, debajo del plano.' : '';
     return onSelect();
   }
 
@@ -98,6 +114,7 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     try {
       const fair = await post('', { name: $('fair-layout-name').value.trim(), site_id: site.value });
       if (session !== state.session) return;
+      listVersion += 1;
       fairs.unshift(fair);
       select.append(new Option(fair.name, fair.id));
       select.value = String(fair.id);
@@ -170,16 +187,24 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
       renderChoices('users', result.users, user => user.name);
       publish.action = ENDPOINT + '/' + id + '/publish';
       publish.hidden = false;
-      accessStatus.textContent = !result.aps.length ? 'Ubica al menos un AP del sitio en un plano y actualiza las opciones.'
-        : !result.networks.length ? 'No hay VLAN que coincidan entre UniFi y OPNsense.'
-        : !result.security_profiles.length ? 'Configura al menos un perfil de seguridad en el servidor.'
-        : 'Selecciona los recursos que podrán usarse en la carga.';
+      const missing = [
+        !result.aps.length && 'Ubica al menos un AP del sitio en un plano y vuelve a consultar las opciones.',
+        !result.networks.length && 'No hay VLAN que coincidan entre UniFi y OPNsense.',
+        !result.security_profiles.length && 'Pide al administrador del servidor configurar un perfil Wi-Fi.',
+      ].filter(Boolean);
+      accessStatus.textContent = missing.join(' ') || 'Selecciona los recursos que podrán usarse en la carga.';
     } catch (error) {
-      if (current()) accessStatus.textContent = error.message;
+      if (current()) accessStatus.textContent = error.message.includes('MONITORING_SITE_ID')
+        ? 'La feria está guardada. Para habilitar la carga, el administrador del servidor debe vincular el sitio OPNsense (MONITORING_SITE_ID) y configurar un perfil Wi-Fi si aún no existe.'
+        : error.message;
     }
   }
 
-  access.addEventListener('toggle', () => { if (access.open) void loadOptions(); });
+  access.addEventListener('toggle', () => {
+    if (!selectedFair() || access.hidden) return;
+    showStep(access.open ? 2 : 1);
+    if (access.open) void loadOptions();
+  });
   $('fair-layout-options').addEventListener('click', loadOptions);
   publish.addEventListener('submit', async event => {
     event.preventDefault();
@@ -190,6 +215,7 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     const selections = Object.fromEntries(groups.map(group => [group, checked(group).map(value => JSON.parse(value))]));
     if (!selections.aps.length || !selections.networks.length || !selections.profiles.length) {
       accessStatus.textContent = 'Selecciona al menos un AP, una VLAN y un perfil de seguridad.';
+      accessStatus.focus();
       return;
     }
     button.disabled = select.disabled = true;
@@ -205,7 +231,8 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
       onScopeCreated?.(scope);
       if (current()) {
         access.hidden = publish.hidden = true;
-        select.focus();
+        openCsv.hidden = false;
+        openCsv.focus();
         status.textContent = 'Feria habilitada en Carga CSV y Excel.';
       }
     } catch (error) {
@@ -215,5 +242,13 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     }
   });
 
-  return { reset, configure, selectedId };
+  async function openFair(id) {
+    const session = state.session;
+    await configure(true);
+    if (session !== state.session || !fairs.some(fair => fair.id === id)) return;
+    select.value = String(id);
+    await selectFair();
+  }
+
+  return { reset, configure, selectedId, openFair };
 }

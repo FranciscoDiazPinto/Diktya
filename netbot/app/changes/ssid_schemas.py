@@ -1,7 +1,7 @@
 
 from typing import Literal
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 
 class Strict(BaseModel):
@@ -77,6 +77,24 @@ class SsidProposal(Strict):
         return sorted(value)
 
 
+class SsidDeliveryDetails(Strict):
+    recipient: EmailStr
+    passphrase: SecretStr
+
+    @field_validator("passphrase")
+    @classmethod
+    def wpa2_ascii(cls, value):
+        password = value.get_secret_value()
+        if not 8 <= len(password) <= 63 or any(not 32 <= ord(char) <= 126 for char in password):
+            raise ValueError("La clave Wi-Fi debe tener entre 8 y 63 caracteres ASCII imprimibles.")
+        return value
+
+
+class SsidCreateWithDelivery(Strict):
+    proposal: SsidProposal
+    delivery: SsidDeliveryDetails
+
+
 class SsidBatch(Strict):
     _unique_aps = field_validator("ap_ids")(classmethod(SsidProposal.unique_aps.__func__))
 
@@ -116,6 +134,8 @@ class SsidPlanRead(Strict):
     selection: list[int]
     expires_at: datetime
     execution_status: str
+    delivery_status: str | None = None
+    delivery_recipient: str | None = None
     execution_results: list[dict] = Field(default_factory=list)
 
 

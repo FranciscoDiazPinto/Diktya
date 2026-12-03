@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import Settings
+from .fair import FairProposal
 from app.networks.support_schemas import WifiAccessAction
 from app.tickets.schemas import TicketProposal
 from app.changes.ssid_schemas import DeviceRestartProposal, SsidProposal, SsidVlanChangeProposal
@@ -83,6 +84,7 @@ class ChatMessageResponse(BaseModel):
     ssid_proposal: SsidProposal | None = None
     vlan_change_proposal: SsidVlanChangeProposal | None = None
     restart_proposal: DeviceRestartProposal | None = None
+    fair_proposals: list[FairProposal] = Field(default_factory=list, max_length=10)
     conversation_id: str | None = None
     version: int | None = None
 

@@ -198,6 +198,7 @@ from .ssid_schemas import (
     FairLayoutCreate,
     FairLayoutPublish,
     SsidProposal,
+    SsidCreateWithDelivery,
     SsidCsv,
     SsidWorkbook,
     SsidConfirm,
@@ -287,6 +288,19 @@ def ssid_plans(actor: User = Depends(require_permission(Permission.CHANGES_REQUE
 @router.post('/ssid-plans', response_model=SsidPlanRead, status_code=201)
 async def prepare_ssid_plan(payload: SsidProposal, actor: User = Depends(require_permission(Permission.CHANGES_REQUEST.value)), service: SsidPlanService = Depends(get_ssid_service)):
     return await service.prepare(actor,payload)
+
+
+@router.post('/ssid-plans/delivery', response_model=SsidPlanRead, status_code=201)
+async def prepare_ssid_delivery(payload: SsidCreateWithDelivery,
+                                actor: User = Depends(require_permission(Permission.CHANGES_REQUEST.value)),
+                                service: SsidPlanService = Depends(get_ssid_service)):
+    return await service.prepare(actor, payload.proposal, delivery=payload.delivery)
+
+
+@router.post('/ssid-plans/{plan_id}/delivery/retry', response_model=SsidPlanRead)
+def retry_ssid_delivery(plan_id: UUID, actor: User = Depends(require_permission(Permission.CHANGES_APPROVE.value)),
+                        service: SsidPlanService = Depends(get_ssid_service)):
+    return service.retry_delivery(actor, str(plan_id))
 
 
 @router.post('/ssid-plans/csv', response_model=SsidPlanRead, status_code=201)

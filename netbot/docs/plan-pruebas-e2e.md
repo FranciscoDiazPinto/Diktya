@@ -18,7 +18,7 @@ E01 a E11 se planifican para evaluación. E12 a E14 usan las integraciones indic
 
 | ID | Recorrido | Criterio de aprobación y evidencia |
 | --- | --- | --- |
-| E01 | Levantar la instalación desde cero, ejecutar migración y reiniciar servicios. | `/health` responde correctamente, Alembic llega a la revisión del corte y el portal abre por HTTPS. Un registro local de prueba sigue presente tras el reinicio. Guardar estado de servicios, revisión y respuesta de salud. |
+| E01 | Levantar la instalación desde cero, ejecutar migración y reiniciar servicios. | `/health` responde correctamente desde el contenedor de la API, Alembic llega a la revisión del corte y el portal abre por HTTPS. Un registro local de prueba sigue presente tras el reinicio. Guardar estado de servicios, revisión y respuesta de salud. |
 | E02 | Entrar como administrador desde la raíz, navegar a Planos, recargar y cerrar sesión. Probar expiración y volver a entrar. | Abre Resumen, la recarga conserva sesión y vista autorizada, y una sesión cerrada o vencida requiere autenticarse para volver a acceder. Guardar secuencia de pantallas y estados sin tokens. |
 | E03 | Abrir el ámbito con el técnico asignado, repetir con el técnico sin concesión e intentar consultar una red ajena como cliente. | Solo se muestran los recursos del ámbito autorizado. El técnico sin concesión y el cliente reciben la denegación prevista aunque accedan directamente a la URL o a la API. Registrar rol, operación y código HTTP. |
 | E04 | Crear feria desde Planos, subir dos imágenes, ubicar un AP y volver a abrir la feria tras recargar. Habilitar Carga CSV y Excel con AP ubicado, VLAN existente, perfil y operador asignado. | Se conservan planos y coordenadas. El ámbito aparece en el selector autorizado. Un AP sin ubicación o una VLAN ajena se rechazan al habilitar. Guardar captura de la feria, del marcador y de los selectores. |
@@ -55,3 +55,16 @@ Por recorrido, registrar **ID, commit, entorno, fecha, responsable, datos fictic
 Para la demo reproducible, aprobar E01 a E11 o acordar con el evaluador las excepciones del alcance. Para acreditar operación real, aprobar E12 y E13 y las integraciones de E14 que se declaren operativas. Registrar revisión de otro integrante y cruzar las evidencias con la [matriz de cierre del DoD](contexto-desarrollo.md#matriz-de-cierre-del-dod-al-25-de-noviembre-de-2026).
 
 **Estado inicial.** En el corte de referencia pasaron 189 pruebas seleccionadas de backend y 155 de frontend. La mutación fue ejecutada y documentada. Los estados de los recorridos E01 a E14 se completan al ejecutar esta matriz en el entorno de entrega. Las verificaciones históricas se conservan en el [contexto de desarrollo](contexto-desarrollo.md).
+
+## Ensayo de instalación y operación por HTTPS
+
+El 1 de diciembre de 2026 se desplegó el código de `465243f` en Docker Compose con PostgreSQL 16, nginx y un certificado temporal para localhost. Se generaron los secretos localmente y se usaron inventario simulado y archivos ficticios. En Colima, la carpeta del proyecto debe estar en una ruta compartida con la VM para montar el inicializador de PostgreSQL y los archivos TLS. El primer intento desde `/tmp` falló en ese montaje. La instalación en una carpeta compartida con un volumen nuevo funcionó.
+
+| Caso | Evidencia observada | Validación pendiente |
+| --- | --- | --- |
+| E01 | Imágenes compiladas, PostgreSQL y API saludables, Alembic en `029_fair_layouts`, salud interna `{"status":"ok"}` y HTML del portal por HTTPS 200. Tras reiniciar API y proxy se conservaron el ámbito y las coordenadas del AP. | Repetir la instalación con los datos y el certificado previstos para la evaluación. |
+| E02 | Login administrativo por HTTPS, cookie de sesión segura, recuperación de sesión y cierre que deja `/auth/session` en 204. | Navegación visual en Resumen, recarga y expiración. |
+| E04 | Alta de feria y de un plano PNG por API, ubicación de un AP, habilitación del ámbito y comprobación de que figura en el listado. | Recorrer el formulario en navegador, cargar el segundo plano y probar los rechazos del caso. |
+| E05 | Respuestas 201 en las vistas previas CSV y XLSX sobre la VLAN simulada 20. Ambas quedaron en `preview`. | Verificar presentación y errores de filas en el portal. |
+
+La comprobación se hizo contra el proxy y la API de la instalación, con validación TLS del certificado de prueba. La ejecución en navegador y las escrituras UniFi de laboratorio permanecen pendientes.

@@ -88,6 +88,7 @@ class ChatService:
         ssid_proposal = None
         vlan_change_proposal = None
         restart_proposal = None
+        fair_proposals = []
         seen_call_ids: set[str] = set()
         tool_rounds = 0
 
@@ -103,7 +104,7 @@ class ChatService:
                                            reservation_proposal=proposal, wifi_access_action=access_action,
                                            ticket_proposal=ticket_proposal, ssid_proposal=ssid_proposal,
                                            vlan_change_proposal=vlan_change_proposal,
-                                           restart_proposal=restart_proposal)
+                                           restart_proposal=restart_proposal, fair_proposals=fair_proposals)
 
             if tool_rounds >= self._settings.chat_max_tool_rounds:
                 raise ChatProviderError("OpenRouter superó el límite de consultas de monitoreo.")
@@ -147,6 +148,13 @@ class ChatService:
                     vlan_change_proposal = result["proposal"]
                 if call.name == "prepare_device_restart" and result.get("proposal"):
                     restart_proposal = result["proposal"]
+                if call.name in {"prepare_fair_create", "prepare_fair_refresh", "prepare_fair_publish"}:
+                    fair_proposal = result.get("proposal")
+                    if fair_proposal and fair_proposal not in fair_proposals:
+                        if len(fair_proposals) >= 10:
+                            result = {"status": "unavailable", "message": "Hasta diez propuestas de feria por respuesta."}
+                        else:
+                            fair_proposals.append(fair_proposal)
                 if call.name == "prepare_support_ticket":
                     ticket_proposal = TicketProposal.model_validate(result["proposal"])
                 messages.append(

@@ -110,6 +110,7 @@ class Settings(BaseSettings):
     unifi_write_enabled: bool = False
     unifi_api_contract: str | None = None
     ssid_security_profiles_json: SecretStr | None = None
+    ssid_delivery_key: SecretStr | None = None
 
     guest_email_recovery_enabled: bool = False
     guest_email_recovery_public_url: str = ""

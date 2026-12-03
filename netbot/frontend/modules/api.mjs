@@ -52,7 +52,7 @@ export function createApi({ fetch, localStorage, state, onSessionExpired = () =>
       if (session !== state.session) throw new ApiError('La sesión cambió.', 0);
       return response;
     } catch (error) {
-      if (session !== state.session || error.status !== 401) throw error;
+      if (options.signal?.aborted || session !== state.session || error.status !== 401) throw error;
       // El DoD de login exige volver a autenticarse al expirar; no renovar
       // silenciosamente ni repetir una escritura POST después de un 401.
       onSessionExpired();

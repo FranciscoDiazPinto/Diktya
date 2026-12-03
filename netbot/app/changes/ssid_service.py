@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from pydantic import ValidationError
-from sqlalchemy import select, update, delete
+from sqlalchemy import case, select, update, delete
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from app.auth.models import User
@@ -51,6 +51,7 @@ from .service import (active_vlan_keys, clear_reservation_hold, find_reserved_vl
 from .execution import PlanBusy, exclusive_plan
 from .fair_closure import lock_fair_scope, preview_fair_closure, require_open_scope
 from .queue import release_finished_batch_leases
+from .ssid_delivery import open_delivery, require_delivery_config, seal_delivery
 from .ssid_executor import write_contract_enabled
 
 
@@ -176,6 +177,10 @@ class SsidPlanService:
                 'networks': networks, 'security_profiles': profiles, 'users': users}
 
     async def publish_fair_layout(self, actor, fair_id, data):
+        payload, _ = await self.check_fair_publication(actor, fair_id, data)
+        return self.save_scope(actor, payload, fair_layout_id=fair_id)
+
+    async def check_fair_publication(self, actor, fair_id, data):
         options = await self.fair_layout_options(actor, fair_id)
         if (not set(data.ap_ids) <= {ap['id'] for ap in options['aps']}
                 or not set(data.security_profiles) <= set(options['security_profiles'])
@@ -190,7 +195,7 @@ class SsidPlanService:
                                  monitoring_site_id=self.settings.monitoring_site_id, **data.model_dump())
         except ValidationError:
             raise InvalidInput('Selecciona una sola correspondencia por red UniFi y por VLAN de OPNsense.') from None
-        return self.save_scope(actor, payload, fair_layout_id=fair_id)
+        return payload, options
 
     def _vlan_keys(self, response):
         if (response.data is None or response.status.value != 'ok' or response.stale
@@ -1006,13 +1011,19 @@ class SsidPlanService:
         return {'proposal':proposal.model_dump(),'status':'awaiting_confirmation',
                 'simulated':options['simulated'],'message':'Propuesta de creación. Confirma en el panel; todavía no se creó ningún SSID.'}
 
-    def _store(self, actor, scope_id, options, fingerprint, rows, *, retry_of=None):
+    def _store(self, actor, scope_id, options, fingerprint, rows, *, retry_of=None, delivery=None):
         self.scope(actor,scope_id)
         now=utc_now()
-        revision=digest([scope_id,fingerprint,rows])
-        plan=SsidPlan(id=str(uuid4()),owner_id=actor.id,scope_id=scope_id,status='preview',
+        plan_id = str(uuid4())
+        sealed = seal_delivery(self.settings, plan_id, delivery) if delivery else None
+        revision=digest([scope_id, fingerprint, rows, sealed.hex()] if sealed else [scope_id, fingerprint, rows])
+        plan=SsidPlan(id=plan_id,owner_id=actor.id,scope_id=scope_id,status='preview',
                       source='mock' if options['simulated'] else 'unifi', fingerprint=fingerprint,revision=revision,
                       rows=rows,selection=[],created_at=now,expires_at=now+timedelta(seconds=self.settings.csv_preview_ttl_seconds))
+        if sealed:
+            plan.delivery_payload = sealed
+            plan.delivery_status = 'pending' if plan.source == 'unifi' else 'simulated'
+            plan.delivery_expires_at = now + timedelta(hours=24)
         require_open_scope(self.db, plan.scope_id)
         self.db.add(plan)
         record_event(self.db, 'ssid.plan.prepared', actor_id=actor.id,
@@ -1021,13 +1032,31 @@ class SsidPlanService:
         self.db.commit()
         return self.read(plan)
 
-    async def prepare(self, actor, proposal):
+    async def prepare(self, actor, proposal, *, delivery=None):
         options, existing, fingerprint=await self.options(actor,proposal.scope_id)
         self.validate(proposal,options,existing)
-        return self._store(actor,proposal.scope_id,options,fingerprint,[{'row_number':1,'proposal':proposal.model_dump(),'errors':[]}])
+        return self._store(actor,proposal.scope_id,options,fingerprint,
+                           [{'row_number':1,'proposal':proposal.model_dump(),'errors':[]}], delivery=delivery)
+
+    def retry_delivery(self, actor, plan_id):
+        plan = self.owned(actor, plan_id, Permission.CHANGES_APPROVE)
+        require_delivery_config(self.settings)
+        require_open_scope(self.db, plan.scope_id)
+        changed = self.db.execute(update(SsidPlan).where(
+            SsidPlan.id == plan.id, SsidPlan.status == 'completed', SsidPlan.delivery_status == 'failed',
+            SsidPlan.delivery_payload.is_not(None), SsidPlan.delivery_expires_at > utc_now(),
+        ).values(delivery_status='queued'), execution_options={'synchronize_session': False})
+        if changed.rowcount != 1:
+            raise Conflict('El correo no se puede reintentar desde su estado actual.')
+        record_event(self.db, 'ssid.delivery.retry', actor_id=actor.id, details={'plan_id': plan.id})
+        self.db.commit()
+        self.db.refresh(plan)
+        return self.read(plan)
 
     async def retry(self, actor: User, plan_id: str) -> SsidPlanRead:
         original = self.owned(actor, plan_id)
+        if original.delivery_status is not None:
+            raise Conflict('Prepara un alta individual nueva con la clave y el destinatario.')
         if original.status not in {'partial', 'failed'}:
             raise Conflict('Solo se retoman planes fallidos o parciales con resultado resuelto.')
         scope_id = original.scope_id
@@ -1164,9 +1193,16 @@ class SsidPlanService:
     def read(self, plan):
         state='expired' if plan.status=='preview' and as_utc(plan.expires_at)<=utc_now() else plan.status
         execution = 'awaiting_executor' if plan.status=='confirmed' else plan.status if plan.status in {'executing','completed','partial','uncertain','failed'} else 'not_confirmed'
+        recipient = None
+        if state in {'preview', 'confirmed'} and plan.delivery_payload:
+            try:
+                recipient = str(open_delivery(self.settings, plan).recipient)
+            except ServiceUnavailable:
+                pass
         return SsidPlanRead(id=plan.id,scope_id=plan.scope_id,status=state,source=plan.source,simulated=plan.source=='mock',
             revision=plan.revision,rows=plan.rows,selection=plan.selection,expires_at=as_utc(plan.expires_at),
-            execution_status=execution, execution_results=plan.execution_results)
+            execution_status=execution, execution_results=plan.execution_results,
+            delivery_status=plan.delivery_status, delivery_recipient=recipient)
 
     def get(self, actor, plan_id): return self.read(self.owned(actor,plan_id))
 
@@ -1232,7 +1268,9 @@ class SsidPlanService:
 
     def cancel(self, actor, plan_id):
         plan=self.owned(actor,plan_id)
-        result=self.db.execute(update(SsidPlan).where(SsidPlan.id==plan.id,SsidPlan.status.in_(('preview', 'confirmed'))).values(status='cancelled'),execution_options={'synchronize_session':False})
+        result=self.db.execute(update(SsidPlan).where(SsidPlan.id==plan.id,SsidPlan.status.in_(('preview', 'confirmed'))).values(status='cancelled', delivery_payload=None,
+                    delivery_status=case((SsidPlan.delivery_status.is_not(None), 'not_sent'), else_=None)),
+                    execution_options={'synchronize_session':False})
         if result.rowcount!=1:
             self.db.rollback(); raise Conflict('El plan ya fue tomado por el ejecutor o está finalizado.')
         self.db.execute(delete(WifiWriteLease).where(WifiWriteLease.plan_id == plan_id))
@@ -1278,9 +1316,14 @@ class SsidPlanService:
         if not write_contract_enabled(self.settings, 'ssid'):
             raise ServiceUnavailable('El ejecutor real está deshabilitado o el contrato no fue confirmado.')
         self._check_workbook_vlans(approved_rows, options, existing, plan_id=plan_id)
+        writer = self.writer
+        if plan.delivery_status is not None:
+            require_delivery_config(self.settings)
+            details = open_delivery(self.settings, plan)
+            writer = writer.with_passphrase(details.passphrase)
         for proposal in selected:
             self.validate(proposal,options,existing)
-            self.writer.profile(proposal.security_profile)
+            writer.profile(proposal.security_profile)
         require_open_scope(self.db, plan.scope_id)
         targets = {vlan_lease_key(scope.site_id, proposal.network_id) for proposal in selected}
         reserved = set(self.db.scalars(select(WifiWriteLease.resource_key).where(
@@ -1338,7 +1381,7 @@ class SsidPlanService:
                 entry['status'] = 'writing'
                 plan.execution_results = [dict(result) for result in results]
                 self.db.commit()
-                external_id = await self.writer.create(site_id, proposal, authorize=authorize_write)
+                external_id = await writer.create(site_id, proposal, authorize=authorize_write)
             except WriteUncertain:
                 entry['status']='uncertain'; break
             except ApplicationError:
@@ -1349,7 +1392,7 @@ class SsidPlanService:
             entry.update(external_id=external_id,status='verifying')
             plan=self.db.get(SsidPlan,plan_id); plan.execution_results=[dict(r) for r in results]; self.db.commit()
             try:
-                verified=await self.writer.verify(site_id,external_id,proposal) is True
+                verified=await writer.verify(site_id,external_id,proposal) is True
             except Exception:
                 verified=False
             if verified:
@@ -1361,7 +1404,7 @@ class SsidPlanService:
                 continue
             # Compensación: se elimina únicamente el SSID creado por este trabajo.
             try:
-                removed=await self.writer.delete_created(site_id,external_id,proposal.ssid) is True
+                removed=await writer.delete_created(site_id,external_id,proposal.ssid) is True
             except Exception:
                 removed=False
             entry['status']='rolled_back' if removed else 'rollback_failed'
@@ -1412,6 +1455,12 @@ class SsidPlanService:
         else:
             status='partial' if verified else 'failed'
         plan.status=status; plan.execution_results=[dict(r) for r in results]
+        if plan.delivery_status == 'pending':
+            if status == 'completed' and not unattributed:
+                plan.delivery_status = 'queued'
+            elif status != 'uncertain':
+                plan.delivery_status = 'expired' if status == 'completed' else 'not_sent'
+                plan.delivery_payload = None
         pending = {row['ssid'] for row in results
                    if row['status'] in {'uncertain', 'rollback_failed', 'verifying', 'writing'}}
         held_keys = {digest([site_id, ssid.casefold()]) for ssid in pending}

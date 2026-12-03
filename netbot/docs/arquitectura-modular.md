@@ -153,6 +153,12 @@ El inventario, alertas, disponibilidad y planos se implementan en `monitoring.in
 
 En Planos, `fair-layouts.mjs` coordina el alta administrativa de la feria y la selección explícita de recursos. `monitoring.plans` posee la feria, los planos y la ubicación única de cada AP dentro de esa feria. `changes` consulta esos contratos públicos, valida los recursos con los inventarios y guarda el vínculo único al ámbito operativo al habilitar la carga. El compositor añade el ámbito a los selectores de planes en la sesión. La migración 029 conserva los planos generales y sus ubicaciones.
 
+El chat administrativo puede consultar ferias y preparar su alta, actualización de AP o habilitación del ámbito. `chat.fair` devuelve propuestas tipadas y `fair-chat.mjs` usa las rutas administrativas existentes al confirmar. Los nombres y correos de operadores quedan fuera de la consulta al proveedor. La autorización y la comprobación actualizada de los recursos pertenecen al servicio de cambios.
+
+El inventario y la bandeja de notificaciones usan `visible-polling.mjs`. Cada controlador mantiene un ciclo de lectura, lo cancela al ocultar la pestaña y reanuda una lectura al volver. Se descartan las respuestas de ciclos suspendidos. Las acciones iniciadas por el usuario y las verificaciones de expiración conservan su propio ciclo.
+
+El alta SSID individual puede solicitar un QR adjunto. `changes.ssid_delivery` conserva clave y destinatario cifrados y procesa el envío una vez verificado el alta. El estado SMTP pertenece al plan y se puede reintentar independientemente de UniFi. La migración 030 agrega el estado y el sobre temporal. [Configuración de entrega de QR](carga-csv.md#qr-por-correo-en-alta-individual).
+
 El agente periódico de catálogo de feria lee el inventario UniFi por sitio. `changes.fair_catalog` guarda la lectura inicial y los hallazgos del ámbito. Publicar un hallazgo requiere confirmación administrativa y vuelve a verificar el SSID antes de delegar en `networks.service`. [Flujo de catálogo y cierre](carga-csv.md#catálogo-de-mi-red).
 
 ## Auditoría unificada · HU013

@@ -53,7 +53,9 @@ Desde netbot: `.venv/bin/python -m pytest -q` y `node --test frontend/tests/*.te
 
 Un administrador puede configurar el primer ámbito desde **Monitoreo → Planos → Nueva feria**. Elige el sitio UniFi del colector, crea la feria, carga uno o más planos PNG o JPEG y ubica los AP del sitio. Si se incorporan equipos posteriormente, usa **Actualizar inventario de AP**. Los equipos aparecen cuando el colector ya los ha registrado. La feria y sus planos se pueden retomar después desde el selector de la vista.
 
-En **Habilitar Carga CSV y Excel**, selecciona los AP ubicados, las correspondencias entre redes UniFi y VLAN existentes de OPNsense, los perfiles configurados y el personal autorizado. La habilitación exige al menos un AP, una VLAN y un perfil. Netbot vuelve a consultar los inventarios y guarda el ámbito localmente. Este paso no ejecuta cambios de red. Se requiere la migración `029_fair_layouts`; los planos anteriores siguen disponibles en **Planos generales**.
+El **ámbito** define los recursos autorizados para la feria. Desde un selector vacío en **Carga CSV y Excel**, el administrador puede volver a **Planos** mediante el enlace de configuración. En **Habilitar Carga CSV y Excel**, debajo del plano, selecciona los AP ubicados, las correspondencias entre redes UniFi y VLAN existentes de OPNsense, los perfiles configurados y el personal autorizado. La habilitación exige al menos un AP, una VLAN y un perfil. Netbot vuelve a consultar los inventarios y guarda el ámbito localmente. Este paso no ejecuta cambios de red. Se requiere la migración `029_fair_layouts`; los planos anteriores siguen disponibles en **Planos generales**.
+
+Un administrador también puede pedir al **Chat** que prepare una o varias ferias, actualice los AP de una feria guardada o habilite su ámbito. Cada propuesta aparece en una tarjeta con su propia confirmación. La tarjeta permite abrir la feria en **Planos** para cargar imágenes y ubicar AP. Para habilitar el ámbito, el chat usa AP ubicados, VLAN existentes y perfiles elegidos explícitamente. El servidor vuelve a comprobar el inventario y los permisos al confirmar. La actualización de AP consulta el inventario del sitio y guarda la lista local.
 
 Admin y técnico/operador pueden preparar creaciones de SSID sobre VLAN existentes, seleccionando AP explícitos. Los ámbitos existentes también se pueden administrar por API (`/api/v1/changes/wifi-scopes`). La concesión no deriva de la asignación a una red de soporte. El panel carga únicamente recursos autorizados presentes en ambos inventarios.
 
@@ -65,6 +67,12 @@ Ejecutar explícitamente `python -m app.agents.cli` desde el backend con su ento
 
 Un resultado ambiguo queda `uncertain` con bloqueo durable; una interrupción puede dejar `executing`. No se reintenta: se concilia leyendo el controlador (sección siguiente). Aún no hay edición de SSID existentes en lote ni validación en hardware real. No declarar cerrada la épica de ejecución/verificación completa por estas pruebas locales. La implementación es propia, basada en el contrato público; no incorpora código, direcciones ni secretos de Atlas.
 
+
+## QR por correo en alta individual
+
+En **Cambios de red**, completa **Contraseña Wi-Fi** y **Correo del destinatario** para solicitar el QR adjunto. El perfil WPA2 del ámbito aporta bandas y aislamiento. La clave ingresada se usa para ese SSID. La tarjeta muestra el destinatario antes de confirmar.
+
+El backend y el worker requieren la misma `SSID_DELIVERY_KEY` (Fernet), más `SMTP_HOST`, `SMTP_FROM` y STARTTLS. La migración `030_ssid_qr_delivery` agrega el sobre cifrado y el estado del correo. El worker relee el SSID verificado y despacha `acceso-wifi.svg` como adjunto. Un fallo permite **Reintentar correo** sin repetir el alta. Si la entrega SMTP queda incierta, primero comprobar el buzón. El worker limpia el sobre al enviar, cancelar o expirar el plazo. Las altas simuladas no envían correo. El destinatario y la clave quedan fuera del chat y la auditoría.
 
 ## Excel de feria
 
@@ -134,6 +142,8 @@ En **Cambios de red → Cambio de VLAN y reinicio de equipos**, selecciona el á
 El worker y las consultas liberan reservas vencidas sin un trabajo activo. Desde el inicio de la operación, el plan protege la reserva contra vencimiento, liberación manual y cierre de feria. Una verificación exitosa la asigna. Un fallo resuelto termina la protección y un resultado incierto la conserva hasta la conciliación. Requiere la migración `026_reservation_execution_hold`. La transición y su evento de auditoría se guardan en la misma transacción. **Mis reservas vencidas** muestra el aviso al solicitante al consultar el panel. La API paginada `GET /api/v1/changes/vlan-reservations/mine/expired` limita la consulta a las reservas del usuario autenticado y excluye liberaciones manuales y cierres de feria.
 
 ### Reanudar un lote de altas
+
+En **Recuperar planes**, la lista de propuestas SSID oculta las canceladas y vencidas. Activa **Mostrar descartadas** para consultar su historial.
 
 En **Recuperar planes**, pulsa **Retomar filas pendientes**. La API `POST /api/v1/changes/ssid-plans/{plan_id}/retry` prepara una vista previa nueva para el propietario de un plan fallido o parcial, con las filas aprobadas que quedaron pendientes y su numeración original. Las filas verificadas permanecen en el plan original. El sistema vuelve a validar inventario, ámbito, AP y perfil antes de crear la propuesta. Si falta acreditar el resultado de una fila, primero hay que conciliar. Si una fila pendiente ya no se puede validar, usa la numeración del error para preparar un archivo nuevo. La propuesta necesita una nueva confirmación y el worker vuelve a comprobar sus reservas antes de escribir.
 

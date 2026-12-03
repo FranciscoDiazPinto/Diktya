@@ -15,7 +15,9 @@ from app.monitoring.schemas import FirewallAction, MonitoringResponse
 from app.changes.schemas import VlanReservationCreate
 from app.changes.service import InventoryUnavailable, VlanConflict, VlanReservationService
 from app.tickets.schemas import TicketProposal
-from app.changes.ssid_schemas import DeviceRestartProposal, SsidProposal, SsidVlanChangeProposal
+from app.changes.ssid_schemas import DeviceRestartProposal, FairLayoutCreate, SsidProposal, SsidVlanChangeProposal
+
+from .fair import FairPublishArguments, FairReference, resolve_fair_tool
 
 if TYPE_CHECKING:
     from app.monitoring.service import MonitoringService
@@ -120,7 +122,18 @@ async def _get_available_vlans(service, _: BaseModel):
 SSID_TOOLS = {"get_wifi_scopes", "get_wifi_scope_options", "prepare_ssid_creation", "get_scope_ssids",
               "prepare_vlan_change", "prepare_device_restart"}
 
+FAIR_TOOLS = {
+    "get_fair_sites": ("Lista los sitios UniFi permitidos para preparar una feria.", EmptyToolArguments),
+    "get_fair_layouts": ("Lista las ferias guardadas, incluidas las que aún no tienen un ámbito habilitado.", EmptyToolArguments),
+    "get_fair_setup": ("Consulta AP ubicados, VLAN existentes y perfiles de una feria pendiente. Usa fair_id de get_fair_layouts.", FairReference),
+    "prepare_fair_create": ("Prepara crear una feria desde cero. Usa el ID de get_fair_sites. Pide el nombre si falta. Puedes preparar varias ferias, una propuesta por nombre. El administrador confirma en el portal.", FairLayoutCreate),
+    "prepare_fair_refresh": ("Prepara actualizar el inventario de AP de una feria guardada. No modifica los equipos. El administrador confirma en el portal.", FairReference),
+    "prepare_fair_publish": ("Prepara habilitar Carga CSV y Excel para una feria. Usa AP ubicados, VLAN existentes y perfiles de get_fair_setup, seleccionados explícitamente por el administrador. user_ids solo si el administrador los indica. La acción requiere confirmación en el portal.", FairPublishArguments),
+}
+
 _tools = {
+    **{name: MonitoringTool(name, description, schema, Permission.NETWORKS_MANAGE, None)
+       for name, (description, schema) in FAIR_TOOLS.items()},
     "get_scope_ssids": MonitoringTool("get_scope_ssids", "Lista los SSID existentes (identificador y nombre) del sitio de un ámbito autorizado. Úsala antes de proponer un cambio de VLAN.", ScopeArguments, Permission.CHANGES_REQUEST, None),
     "prepare_vlan_change": MonitoringTool("prepare_vlan_change", "Valida una propuesta para reasociar un SSID existente a otra red/VLAN existente del ámbito. No guarda, confirma ni ejecuta: el usuario la revisa y confirma en el panel.", SsidVlanChangeProposal, Permission.CHANGES_REQUEST, None),
     "prepare_device_restart": MonitoringTool("prepare_device_restart", "Valida una propuesta de reinicio de un AP autorizado del ámbito. No reinicia nada: el panel muestra el impacto y exige confirmación. Gateway y firewall solo los reinicia un administrador.", DeviceRestartProposal, Permission.CHANGES_REQUEST, None),
@@ -241,6 +254,23 @@ async def invoke_tool(
         result = access_points()
         if len(json.dumps(result, ensure_ascii=False, default=str)) > MAX_TOOL_RESULT_CHARS:
             raise ChatToolError("El inventario de puntos de acceso es demasiado grande para el chat.")
+        return result
+    if name in FAIR_TOOLS:
+        if Permission.NETWORKS_MANAGE not in permissions:
+            raise ChatToolPermissionError("Permiso insuficiente para preparar ferias.")
+        if ssid_context is None:
+            raise ChatToolError("Servicio de ferias no disponible.")
+        from app.core.errors import ApplicationError
+        try:
+            args = TOOL_REGISTRY[name].arguments_model.model_validate(arguments)
+            fair_service, actor = ssid_context
+            result = await resolve_fair_tool(name, args, fair_service, actor)
+        except ValidationError:
+            raise ChatToolError("Argumentos de feria inválidos.") from None
+        except ApplicationError as exc:
+            return {"status": "unavailable", "message": exc.detail}
+        if len(json.dumps(result, ensure_ascii=False)) > MAX_TOOL_RESULT_CHARS:
+            raise ChatToolError("Reduce el ámbito de consulta.")
         return result
     if name in SSID_TOOLS:
         if Permission.CHANGES_REQUEST not in permissions:

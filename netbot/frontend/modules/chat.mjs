@@ -1,6 +1,6 @@
 import { canReserveVlans } from '../chat-reservations.mjs';
 
-export function createChat({ document, Option, state, api, onConversationChanged, onNetworksLoaded, renderReservationProposal, renderAccessAction, renderTicketProposal, renderSsidProposal, renderVlanProposal = () => {}, renderRestartProposal = () => {} }) {
+export function createChat({ document, Option, state, api, onConversationChanged, onNetworksLoaded, renderReservationProposal, renderAccessAction, renderTicketProposal, renderSsidProposal, renderVlanProposal = () => {}, renderRestartProposal = () => {}, renderFairProposal = () => {} }) {
   const $ = (selector) => document.querySelector(selector);
   const { authedRequest } = api;
   const chatForm = document.querySelector('#chat-form');
@@ -187,6 +187,7 @@ export function createChat({ document, Option, state, api, onConversationChanged
       if (response.ssid_proposal) renderSsidProposal(response.ssid_proposal);
       if (response.vlan_change_proposal) renderVlanProposal(response.vlan_change_proposal);
       if (response.restart_proposal) renderRestartProposal(response.restart_proposal);
+      for (const proposal of response.fair_proposals ?? []) renderFairProposal(proposal);
       if (response.ticket_proposal) renderTicketProposal(response.ticket_proposal);
       setChatStatus('Consulta guardada.');
     } catch (error) {

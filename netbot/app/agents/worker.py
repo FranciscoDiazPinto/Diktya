@@ -15,6 +15,7 @@ from app.changes.queue import (KINDS, confirmed_ids, expire_approvals, interrupt
 from app.changes.execution import PlanBusy
 from app.changes.restart_service import DeviceRestartService
 from app.changes.service import expire_due
+from app.changes.ssid_delivery import deliver_pending
 from app.changes.ssid_service import SsidPlanService
 from app.core.config import Settings
 from app.core.errors import AccessDenied, ApplicationError, Conflict, NotFound, Unauthenticated
@@ -96,6 +97,8 @@ class ChangeWorker:
             for kind in KINDS:
                 for plan_id in confirmed_ids(db, kind, BATCH):
                     await self._run(db, kind, plan_id)
+            plans, _ = self._services(db)
+            await deliver_pending(db, plans, BATCH)
 
     async def reconcile(self, kind: str, plan_id: str) -> str | None:
         with self._session_factory() as db:

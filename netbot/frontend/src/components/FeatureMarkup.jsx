@@ -479,10 +479,16 @@ export const CoverageMarkup = memo(function CoverageMarkup() {
         </div>
         <section id="fair-layout" hidden aria-labelledby="fair-layout-title">
           <h3 id="fair-layout-title">Preparación de feria</h3>
+          <ol className="fair-steps" aria-label="Pasos para preparar la feria">
+            <li id="fair-layout-step-create" aria-current="step">Crear o elegir feria</li>
+            <li id="fair-layout-step-plan">Cargar planos y ubicar AP</li>
+            <li id="fair-layout-step-access">Habilitar CSV y Excel</li>
+          </ol>
           <label htmlFor="fair-layout-select">Feria</label>
           <select id="fair-layout-select">
             <option value="">Planos generales</option>
           </select>
+          <p>Elige una feria para continuar su preparación o abre Nueva feria para empezar.</p>
           <details id="fair-layout-new">
             <summary>Nueva feria</summary>
             <form id="fair-layout-create" aria-labelledby="fair-layout-create-title"
@@ -497,6 +503,7 @@ export const CoverageMarkup = memo(function CoverageMarkup() {
           </details>
           <button id="fair-layout-refresh" type="button" hidden>Actualizar inventario de AP</button>
           <p id="fair-layout-status" role="status"></p>
+          <a id="fair-layout-open-csv" href="#csv" hidden>Ir a Carga CSV y Excel</a>
         </section>
         <form id="plan-form" className="chat-controls" hidden>
           <label htmlFor="plan-name">{"Nombre"}</label>
@@ -512,19 +519,6 @@ export const CoverageMarkup = memo(function CoverageMarkup() {
             {"Cargar plano"}
           </button>
         </form>
-        <details id="fair-layout-access" hidden>
-          <summary>3. Habilitar Carga CSV y Excel</summary>
-          <button id="fair-layout-options" type="button">Actualizar opciones</button>
-          <form id="fair-layout-publish" aria-labelledby="fair-layout-publish-title" method="post" hidden>
-            <h4 id="fair-layout-publish-title">Recursos autorizados para la feria</h4>
-            <fieldset><legend>AP ubicados en los planos</legend><div id="fair-layout-aps" /></fieldset>
-            <fieldset><legend>VLAN existentes</legend><div id="fair-layout-networks" /></fieldset>
-            <fieldset><legend>Perfiles de seguridad</legend><div id="fair-layout-profiles" /></fieldset>
-            <fieldset><legend>Operadores autorizados</legend><div id="fair-layout-users" /></fieldset>
-            <button id="fair-layout-publish-button" type="submit">Habilitar carga para la feria</button>
-          </form>
-          <p id="fair-layout-access-status" role="status"></p>
-        </details>
         <p id="plan-status" role="status"></p>
         <div className="plan-layout">
           <div className="plan-stage" id="plan-stage" hidden>
@@ -540,6 +534,20 @@ export const CoverageMarkup = memo(function CoverageMarkup() {
             </div>
           </aside>
         </div>
+        <details id="fair-layout-access" hidden>
+          <summary>3. Habilitar Carga CSV y Excel</summary>
+          <p>Debes elegir al menos un AP ubicado, una VLAN existente y un perfil Wi-Fi. Esta selección es el ámbito: define qué recursos podrán usarse en la carga.</p>
+          <button id="fair-layout-options" type="button">Volver a consultar opciones</button>
+          <form id="fair-layout-publish" aria-labelledby="fair-layout-publish-title" method="post" hidden>
+            <h4 id="fair-layout-publish-title">Recursos autorizados para la feria</h4>
+            <fieldset><legend>AP ubicados en los planos</legend><div id="fair-layout-aps" /></fieldset>
+            <fieldset><legend>VLAN existentes</legend><div id="fair-layout-networks" /></fieldset>
+            <fieldset><legend>Perfiles de seguridad</legend><div id="fair-layout-profiles" /></fieldset>
+            <fieldset><legend>Operadores autorizados (opcional)</legend><div id="fair-layout-users" /></fieldset>
+            <button id="fair-layout-publish-button" type="submit">Habilitar carga para la feria</button>
+          </form>
+          <p id="fair-layout-access-status" role="status" tabIndex={-1}></p>
+        </details>
       </article>
     </section>
   );
@@ -911,6 +919,7 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
           <select id="ssid-scope">
             <option value="">{"Selecciona un ámbito"}</option>
           </select>
+          <a id="ssid-open-fair-layout" href="#coverage" hidden>Configurar una feria en Planos</a>
           {"\n              "}
           <p id="ssid-source" role="status"></p>
           {"\n              "}
@@ -942,6 +951,15 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
             placeholder="Acceso del cliente durante el evento"
           />
           {"\n              "}
+          <fieldset>
+            <legend>Enviar QR Wi-Fi por correo</legend>
+            <label htmlFor="ssid-delivery-passphrase">Contraseña Wi-Fi (8 a 63 caracteres ASCII)</label>
+            <input id="ssid-delivery-passphrase" type="password" autoComplete="new-password"
+              minLength={8} maxLength={63} />
+            <label htmlFor="ssid-delivery-recipient">Correo del destinatario</label>
+            <input id="ssid-delivery-recipient" type="email" autoComplete="email" maxLength={254} />
+            <p>Completa ambos campos para enviar el QR adjunto después de verificar el alta.</p>
+          </fieldset>
           <button id="ssid-prepare" type="submit" disabled>
             {"Preparar creación individual"}
           </button>
@@ -963,6 +981,7 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
           {"\n            "}
           </div>
         </form>
+        <p id="ssid-status" role="status" tabIndex={-1}></p>
         {"\n            "}
         <div hidden={fileMode}>
         <section id="fair-closure" hidden aria-labelledby="fair-closure-heading">
@@ -1002,8 +1021,12 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
           </form>
         </section>
         </div>
-        <p id="ssid-status" role="status"></p>
         {"\n            "}
+        <label className="toggle-option">
+          <input id="ssid-show-discarded" type="checkbox" aria-controls="ssid-plan-list" />
+          Mostrar descartadas
+        </label>
+        <p id="ssid-plans-empty" hidden>No hay propuestas para mostrar.</p>
         <div id="ssid-plan-list" className="reservation-list"></div>
         {"\n          "}
       </section>

@@ -201,3 +201,33 @@ async def test_provider_error_is_propagated_for_api_translation():
         )
 
     assert monitoring.calls == []
+
+
+@pytest.mark.asyncio
+async def test_chat_returns_independent_fair_proposals_without_creating_them():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    fair_service = SimpleNamespace(fair_sites=AsyncMock(return_value=[{
+        "id": "site-1", "name": "Sitio de prueba",
+    }]))
+    provider = FakeProvider([
+        ProviderCompletion(content=None, tool_calls=tuple(
+            ProviderToolCall(id=f"fair-{index}", name="prepare_fair_create",
+                             arguments={"name": f"Feria {index}", "site_id": "site-1"})
+            for index in (1, 2)
+        )),
+        ProviderCompletion(content="Confirma cada feria para guardarla."),
+    ])
+    service = ChatService(
+        settings=Settings(_env_file=None), provider=provider,
+        monitoring_service=FakeMonitoringService(), ssid_context=(fair_service, object()),
+    )
+
+    response = await service.answer(message="Prepara Feria 1 y Feria 2", history=[],
+                                    permissions=frozenset({Permission.NETWORKS_MANAGE}), profile="admin")
+
+    assert [(proposal.action, proposal.name, proposal.site_name) for proposal in response.fair_proposals] == [
+        ("create", "Feria 1", "Sitio de prueba"),
+        ("create", "Feria 2", "Sitio de prueba"),
+    ]

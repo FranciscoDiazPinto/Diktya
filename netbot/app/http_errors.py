@@ -21,7 +21,7 @@ async def application_error_handler(request: Request, exc: ApplicationError):
                         content=body, headers=headers)
 
 async def validation_error_handler(request: Request, exc: RequestValidationError):
-    if request.url.path.startswith(("/auth/", "/admin/users", "/admin/roles")):
+    if request.url.path.startswith(("/auth/", "/admin/users", "/admin/roles", "/api/v1/changes/ssid-plans/delivery")):
         # No reflejar contraseñas/tokens en errores de validación.
         errors = [{key: error[key] for key in ("loc", "msg", "type") if key in error} for error in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": errors}, headers={"Cache-Control": "no-store"})

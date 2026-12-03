@@ -260,3 +260,11 @@ button { cursor: pointer; }
   min-block-size: 3rem;
   overflow-wrap: anywhere;
 }
+
+.fair-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 2rem;
+  padding-inline-start: 1.4rem;
+}
+.fair-steps [aria-current="step"] { font-weight: 700; text-decoration: underline; }

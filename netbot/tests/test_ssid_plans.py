@@ -655,3 +655,71 @@ def test_vlan_batch_routes_reject_accounts_without_change_permissions(client, vi
     url = f'/api/v1/changes/ssid-vlan-batches{suffix}'
     assert client.request(method, url, json=body).status_code == 401
     assert client.request(method, url, headers=headers, json=body).status_code == 403
+
+
+def test_individual_delivery_stores_encrypted_password_and_sends_qr_only_after_verification(db_session, ssid_setup, monkeypatch):
+    from cryptography.fernet import Fernet
+    from pydantic import SecretStr
+    from app.changes import ssid_delivery
+    from app.changes.ssid_schemas import SsidConfirm, SsidDeliveryDetails, SsidProposal
+
+    smtp = []
+    client = SimpleNamespace(starttls=lambda **kwargs: None, send_message=lambda message: smtp.append(message))
+    class Smtp:
+        def __enter__(self):
+            return client
+        def __exit__(self, *args):
+            pass
+    monkeypatch.setattr(ssid_delivery.smtplib, 'SMTP', lambda *args, **kwargs: Smtp())
+
+    writer = SimpleNamespace(profile=lambda _: {}, verify=AsyncMock(return_value=True))
+    password = 'private-demo-wifi'
+    def with_passphrase(secret):
+        assert secret.get_secret_value() == password
+        return writer
+    writer.with_passphrase = with_passphrase
+    async def create(site, proposal, authorize):
+        authorize()
+        return 'created-delivery'
+    writer.create = AsyncMock(side_effect=create)
+    x = ssid_setup
+    service = execution_service(db_session, x, writer)
+    service.settings.ssid_delivery_key = SecretStr(Fernet.generate_key().decode())
+    service.settings.smtp_host = 'smtp.example.test'
+    service.settings.smtp_from = 'netbot@example.test'
+
+    async def run():
+        plan = await service.prepare(x.tech, SsidProposal(**x.proposal), delivery=SsidDeliveryDetails(
+            recipient='recipient@example.com', passphrase=password,
+        ))
+        assert plan.delivery_recipient == 'recipient@example.com'
+        assert password not in plan.model_dump_json()
+        stored = db_session.get(SsidPlan, plan.id)
+        assert password.encode() not in stored.delivery_payload
+        assert b'recipient@example.com' not in stored.delivery_payload
+        await ssid_delivery.deliver_pending(db_session, service, 10)
+        assert not smtp
+        await service.confirm(x.tech, plan.id, SsidConfirm(revision=plan.revision, row_numbers=[1]))
+        result = await service.execute(plan.id)
+        assert result.status == 'completed' and result.delivery_status == 'queued'
+        await ssid_delivery.deliver_pending(db_session, service, 10)
+        await ssid_delivery.deliver_pending(db_session, service, 10)
+        assert len(smtp) == 1
+        assert smtp[0]['To'] == 'recipient@example.com'
+        attachment, = smtp[0].iter_attachments()
+        assert attachment.get_filename() == 'acceso-wifi.svg'
+        assert b'<svg' in attachment.get_payload(decode=True)
+        assert db_session.get(SsidPlan, plan.id).delivery_status == 'sent'
+        assert db_session.get(SsidPlan, plan.id).delivery_payload is None
+        writer.create.assert_awaited_once()
+    asyncio.run(run())
+
+
+def test_delivery_validation_never_echoes_the_submitted_password(client, ssid_setup):
+    invalid_secret = 'passphrase-should-not-appear-' * 4
+    response = client.post('/api/v1/changes/ssid-plans/delivery', headers=ssid_setup.headers, json={
+        'proposal': ssid_setup.proposal,
+        'delivery': {'recipient': 'recipient@example.com', 'passphrase': invalid_secret},
+    })
+    assert response.status_code == 422
+    assert invalid_secret not in response.text

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, text, JSON, CheckConstraint
+from sqlalchemy import LargeBinary, DateTime, ForeignKey, Index, Integer, String, text, JSON, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -84,6 +84,9 @@ class SsidPlan(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     execution_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivery_payload: Mapped[bytes | None] = mapped_column(LargeBinary)
+    delivery_status: Mapped[str | None] = mapped_column(String(16))
+    delivery_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class WifiWriteLease(Base):

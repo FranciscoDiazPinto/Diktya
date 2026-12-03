@@ -529,6 +529,7 @@ it("creates a fair in Plans and exposes its published scope in CSV and Excel", a
     if (path === base + "/12/publish") return response({ id: 19, name: fair.name }, 201);
   });
   await login(fetcher, admin);
+  expect(screen.getByText("Crear o elegir feria")).toHaveAttribute("aria-current", "step");
   const create = screen.getByText("Nueva feria").closest("details");
   await act(async () => { create.open = true; });
   await screen.findByRole("option", { name: "Recinto" });
@@ -537,6 +538,7 @@ it("creates a fair in Plans and exposes its published scope in CSV and Excel", a
   });
   fireEvent.click(screen.getByRole("button", { name: "Crear feria" }));
   await screen.findByText(/Carga un plano, selecciona un AP/);
+  expect(screen.getByText("Cargar planos y ubicar AP")).toHaveAttribute("aria-current", "step");
 
   const access = screen.getByText("3. Habilitar Carga CSV y Excel").closest("details");
   await act(async () => { access.open = true; });
@@ -545,6 +547,7 @@ it("creates a fair in Plans and exposes its published scope in CSV and Excel", a
   }
   fireEvent.click(screen.getByRole("button", { name: "Habilitar carga para la feria" }));
   await screen.findByText("Feria habilitada en Carga CSV y Excel.");
+  expect(screen.getByRole("link", { name: "Ir a Carga CSV y Excel" })).toHaveFocus();
   const publish = fetcher.mock.calls.find(([path]) => path === base + "/12/publish")[1];
   expect(JSON.parse(publish.body)).toEqual({
     ap_ids: ["ap-test"],
@@ -563,4 +566,114 @@ it("opens Resumen after login from the root for a monitoring user", async () => 
   await login(mockFetch(admin), admin);
   expect(location.hash).toBe("#overview");
   expect(screen.getByRole("link", { name: "Resumen" })).toHaveAttribute("aria-current", "page");
+});
+
+
+it("guides an admin from the empty scope selector to Plans and explains missing site configuration", async () => {
+  history.replaceState(null, "", "#csv");
+  const base = "/api/v1/changes/fair-layouts";
+  await login(mockFetch(admin, (path) => {
+    if (path === base) return response([{ id: 12, name: "Feria de prueba" }]);
+    if (path === base + "/12/options") return response({ detail: "Configura MONITORING_SITE_ID." }, 503);
+  }), admin);
+  const setup = await screen.findByRole("link", { name: "Configurar una feria en Planos" });
+  expect(setup).toHaveAttribute("href", "#coverage");
+  await act(async () => {
+    history.replaceState(null, "", setup.hash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  fireEvent.change(screen.getByLabelText("Feria", { exact: true }), { target: { value: "12" } });
+  const access = screen.getByText("3. Habilitar Carga CSV y Excel").closest("details");
+  await act(async () => { access.open = true; });
+  expect(await screen.findByText(/La feria está guardada.*vincular el sitio OPNsense/)).toBeVisible();
+});
+
+it("confirms a fair from chat before sending the create request and opens its plans", async () => {
+  history.replaceState(null, "", "#chat");
+  const base = "/api/v1/changes/fair-layouts";
+  const saved = [];
+  const fetcher = mockFetch(admin, (path, options) => {
+    if (path === "/api/v1/chat/messages") {
+      return response({ answer: "Revisa las propuestas.", version: 1, fair_proposals: [1, 2].map(index => ({
+        action: "create", name: `Feria ${index}`, site_id: "site-test", site_name: "Recinto",
+      })) });
+    }
+    if (path === base && options.method === "POST") {
+      const fair = { id: 12, ...JSON.parse(options.body) };
+      saved.push(fair);
+      return response(fair, 201);
+    }
+    if (path === base) return response([...saved]);
+  });
+  await login(fetcher, admin);
+  await waitFor(() => expect(document.querySelector("#chat-send")).not.toBeDisabled());
+  fireEvent.change(document.querySelector("#chat-message"), { target: { value: "Crea Feria 1 y Feria 2" } });
+  fireEvent.submit(document.querySelector("#chat-form"));
+  const cards = await screen.findAllByRole("button", { name: "Crear feria", exact: true });
+  expect(cards).toHaveLength(2);
+  expect(saved).toEqual([]);
+  fireEvent.click(cards[0]);
+  await screen.findByText(/Feria guardada/);
+  expect(saved).toEqual([{ id: 12, name: "Feria 1", site_id: "site-test" }]);
+  fireEvent.click(screen.getByRole("button", { name: "Abrir feria en Planos" }));
+  await waitFor(() => expect(screen.getByLabelText("Feria", { exact: true })).toHaveValue("12"));
+});
+
+it("hides discarded SSID plans by default and shows them on request", async () => {
+  history.replaceState(null, "", "#provisioning");
+  const base = "/api/v1/changes/ssid-plans";
+  const plan = (id, status) => ({
+    id, status, rows: [], expires_at: new Date(Date.now() + 60_000).toISOString(),
+  });
+  const pending = plan("pending", "preview");
+  await login(mockFetch(admin, (path, options) => {
+    if (path === base) return response([pending, plan("old", "cancelled"), plan("stale", "expired")]);
+    if (path === base + "/pending/cancel" && options.method === "POST") return response({ ...pending, status: "cancelled" });
+  }), admin);
+  const toggle = screen.getByRole("checkbox", { name: "Mostrar descartadas" });
+  expect(await screen.findByRole("article", { name: "Plan pending · preview" })).toBeVisible();
+  expect(screen.queryByRole("article", { name: "Plan old · cancelled" })).toBeNull();
+  expect(screen.queryByRole("article", { name: "Plan stale · expired" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar propuesta" }));
+  await waitFor(() => expect(screen.getByText("No hay propuestas para mostrar.")).toBeVisible());
+  expect(toggle).toHaveFocus();
+  fireEvent.click(toggle);
+  expect(screen.getByRole("article", { name: "Plan pending · cancelled" })).toBeVisible();
+  expect(screen.getByRole("article", { name: "Plan old · cancelled" })).toBeVisible();
+  expect(screen.getByRole("article", { name: "Plan stale · expired" })).toBeVisible();
+});
+
+it("prepares an individual QR delivery and clears the password field", async () => {
+  history.replaceState(null, "", "#provisioning");
+  const base = "/api/v1/changes";
+  const endpoint = base + "/ssid-plans/delivery";
+  const recipient = "recipient@example.com";
+  const fetcher = mockFetch(admin, (path) => {
+    if (path === base + "/wifi-scopes") return response([{ id: 7, name: "Feria" }]);
+    if (path === base + "/wifi-scopes/7/options") return response({
+      accepts_changes: true, networks: [{ id: "net-20", tag: 20, parent_interface: "igc1" }],
+      aps: [{ id: "ap-one", name: "AP de prueba" }], security_profiles: ["lab"],
+    });
+    if (path === endpoint) return response({
+      id: "qr-test", status: "preview", delivery_status: "pending", delivery_recipient: recipient,
+      expires_at: new Date(Date.now() + 60_000).toISOString(), rows: [],
+    }, 201);
+  });
+  await login(fetcher, admin);
+  const scope = document.querySelector("#ssid-scope");
+  await waitFor(() => expect(Array.from(scope.options).some(option => option.value === "7")).toBe(true));
+  fireEvent.change(scope, { target: { value: "7" } });
+  fireEvent.click(await screen.findByRole("checkbox", { name: "AP de prueba" }));
+  for (const [id, value] of [
+    ["ssid-profile", "lab"], ["ssid-network", "net-20"], ["ssid-name", "Red prueba"],
+    ["ssid-purpose", "Prueba del adjunto"], ["ssid-delivery-passphrase", "credential-for-test"],
+    ["ssid-delivery-recipient", recipient],
+  ]) {
+    fireEvent.change(document.getElementById(id), { target: { value } });
+  }
+  fireEvent.submit(document.querySelector("#ssid-form"));
+  expect(await screen.findByText("Enviar QR a " + recipient)).toBeVisible();
+  expect(document.querySelector("#ssid-delivery-passphrase")).toHaveValue("");
+  expect(JSON.parse(fetcher.mock.calls.find(([path]) => path === endpoint)[1].body).delivery)
+    .toEqual({ passphrase: "credential-for-test", recipient });
 });

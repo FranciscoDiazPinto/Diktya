@@ -64,6 +64,8 @@ async def test_registry_contains_only_read_only_monitoring_tools():
         "get_wifi_scopes", "get_wifi_scope_options", "prepare_ssid_creation",
         # Solo consultan o validan propuestas: ninguna confirma, ejecuta ni concilia.
         "get_scope_ssids", "prepare_vlan_change", "prepare_device_restart", "get_access_points",
+        "get_fair_sites", "get_fair_layouts", "get_fair_setup", "prepare_fair_create",
+        "prepare_fair_refresh", "prepare_fair_publish",
     }
 
     assert set(TOOL_REGISTRY) == expected
@@ -140,3 +142,14 @@ async def test_visor_cannot_prepare_reservation(db_session):
     with pytest.raises(ChatToolPermissionError):
         await invoke_tool("prepare_vlan_reservation", {}, monitoring,
                           frozenset({Permission.MONITORING_READ}), reservations)
+
+
+@pytest.mark.asyncio
+async def test_fair_tools_require_administration_permission():
+    with pytest.raises(ChatToolPermissionError):
+        await invoke_tool("prepare_fair_create", {"name": "Feria", "site_id": "site"},
+                          FakeMonitoringService(), frozenset({Permission.CHANGES_REQUEST}))
+    names = {tool["function"]["name"] for tool in openrouter_tool_definitions(
+        frozenset({Permission.CHANGES_REQUEST})
+    )}
+    assert not {"get_fair_layouts", "prepare_fair_create", "prepare_fair_refresh", "prepare_fair_publish"} & names

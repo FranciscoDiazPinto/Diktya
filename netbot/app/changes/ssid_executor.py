@@ -58,6 +58,12 @@ class UniFiSsidWriter:
     def __init__(self, settings, transport=None):
         self.settings, self.transport = settings, transport
 
+    def with_passphrase(self, passphrase):
+        from copy import copy
+        writer = copy(self)
+        writer._plan_passphrase = passphrase
+        return writer
+
     def api_key(self):
         key = self.settings.unifi_write_api_key or self.settings.unifi_api_key
         return key.get_secret_value()
@@ -105,11 +111,13 @@ class UniFiSsidWriter:
 
     def body(self, proposal):
         p = self.profile(proposal.security_profile)
+        override = getattr(self, '_plan_passphrase', None)
+        passphrase = override.get_secret_value() if override else p['passphrase']
         return {'type': 'STANDARD', 'name': proposal.ssid, 'enabled': True,
                 'network': {'type': 'SPECIFIC', 'networkId': proposal.network_id},
                 'broadcastingDeviceFilter': {'type': 'DEVICES', 'deviceIds': proposal.ap_ids},
                 'broadcastingFrequenciesGHz': p['bands'],
-                'securityConfiguration': {'type': 'WPA2_PERSONAL', 'passphrase': p['passphrase'],
+                'securityConfiguration': {'type': 'WPA2_PERSONAL', 'passphrase': passphrase,
                                           'fastRoamingEnabled': False, 'pmfMode': 'OPTIONAL'},
                 'channel2gLockedTo6': False, 'clientIsolationEnabled': bool(p.get('client_isolation', True)),
                 'dtimPeriod2gLockedTo3': False, 'hideName': False, 'multicastToUnicastConversionEnabled': False,

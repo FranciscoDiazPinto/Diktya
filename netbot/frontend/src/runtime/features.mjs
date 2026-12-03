@@ -1,3 +1,4 @@
+import { createFairChat } from "../../modules/fair-chat.mjs";
 import { createAudit } from "../../modules/audit.mjs";
 import { createInventory } from "../../modules/inventory.mjs";
 import { createNotifications } from "../../modules/notifications.mjs";
@@ -106,6 +107,20 @@ export function mountFeatures(root, runtime, navigate) {
     chatMessages,
     onOpenPlans: openProvisioning,
   });
+  const addScope = scope => {
+    ssidPlans.addScope(scope);
+    changePlans.addScope(scope);
+  };
+  const fairChat = createFairChat({
+    document, state, api, chatMessages, textNode: dom.textNode, captureChat, isChatCurrent,
+    onSaved: scope => {
+      if (scope) addScope(scope);
+      void inventory.refreshFairs();
+    },
+    onOpenFair: id => {
+      if (navigation.navigate("coverage")) void inventory.openFair(id);
+    },
+  });
   chat = createChat({
     document,
     Option,
@@ -118,6 +133,7 @@ export function mountFeatures(root, runtime, navigate) {
     renderSsidProposal: ssidPlans.renderProposal,
     renderVlanProposal: changePlans.renderVlanProposal,
     renderRestartProposal: changePlans.renderRestartProposal,
+    renderFairProposal: fairChat.renderProposal,
     renderReservationProposal: reservations.renderReservationProposal,
   });
   const accessPoints = createAccessPoints({
@@ -130,10 +146,7 @@ export function mountFeatures(root, runtime, navigate) {
     formatDuration: format.formatDuration,
   });
   const inventory = createInventory({
-    onScopeCreated: scope => {
-      ssidPlans.addScope(scope);
-      changePlans.addScope(scope);
-    },
+    onScopeCreated: addScope,
     document,
     window,
     Option,

@@ -1,5 +1,6 @@
 // Inventario persistido: resumen, dispositivos, alertas, SSID/VLAN y planos de cobertura.
 // Solo lectura salvo la gestión de planos. El texto externo se inserta con textContent.
+import { createVisiblePolling } from './visible-polling.mjs';
 import { createFairLayouts } from './fair-layouts.mjs';
 import { formatBytes } from './format.mjs';
 
@@ -13,7 +14,7 @@ const SOURCE_LABELS = { opnsense: 'OPNsense', unifi: 'UniFi', mock: 'Simulador' 
 export function createInventory({ document, window, Option, state, api, textNode, onScopeCreated }) {
   const $ = (selector) => document.querySelector(selector);
   const MONITORING = '/api/v1/monitoring';
-  const local = { timer: null, offset: 0, canManage: false, plan: null, planUrl: null, selected: null, planToken: 0, hasData: false };
+  const local = { offset: 0, canManage: false, plan: null, planUrl: null, selected: null, planToken: 0, hasData: false };
   let wireless = null, wirelessVisible = false, trafficRequest = null;
   let traffic = new Map();
   const wirelessFilters = ['#ssid-state-filter', '#vlan-state-filter', '#vlan-traffic-filter'];
@@ -48,8 +49,13 @@ export function createInventory({ document, window, Option, state, api, textNode
     $('#plan-status').textContent = '';
   }
 
+  const polling = createVisiblePolling({
+    document, window, interval: POLL_MS, read: readInventory,
+    onPause: () => { trafficRequest?.abort(); trafficRequest = null; },
+  });
+
   function reset() {
-    stop();
+    polling.stop();
     fairs.reset();
     setWirelessVisible(false);
     wireless = null;
@@ -67,20 +73,19 @@ export function createInventory({ document, window, Option, state, api, textNode
     $('#plan-upload').disabled = false;
   }
 
-  function stop() { if (local.timer) window.clearInterval(local.timer); local.timer = null; }
-
   function configureUser(user) {
     const allowed = Boolean(user.permissions?.includes('monitoring:read'));
     document.querySelectorAll('.nav-item[href="#devices"], .nav-item[href="#alerts"], .nav-item[href="#coverage"]').forEach((element) => { element.hidden = !allowed; });
     local.canManage = Boolean(user.permissions?.includes('networks:manage'));
     $('#plan-form').hidden = !local.canManage;
     $('#plan-delete').hidden = true;
-    if (!allowed) { stop(); return Promise.resolve(); }
-    local.timer = window.setInterval(refresh, POLL_MS);
-    return Promise.all([refresh(), fairs.configure(local.canManage).then(() => loadPlans())]);
+    if (!allowed) { polling.stop(); return Promise.resolve(); }
+    return Promise.all([polling.start(), fairs.configure(local.canManage).then(() => loadPlans())]);
   }
 
-  async function refresh() {
+  const refresh = () => polling.refresh(true);
+
+  async function readInventory({ signal, current }) {
     const session = state.session;
     if (wirelessVisible) void refreshVlanTraffic();
     const stateFilter = $('#devices-state').value;
@@ -90,13 +95,13 @@ export function createInventory({ document, window, Option, state, api, textNode
     if (typeFilter) params.set('type', typeFilter);
     try {
       const [summary, devices, alerts, ssids, vlans] = await Promise.all([
-        api.authedRequest(`${MONITORING}/summary`),
-        api.authedRequest(`${MONITORING}/devices?${params}`),
-        api.authedRequest(`${MONITORING}/alerts?limit=50`),
-        api.authedRequest(`${MONITORING}/ssids?limit=200`),
-        api.authedRequest(`${MONITORING}/vlans?limit=200`),
+        api.authedRequest(`${MONITORING}/summary`, { signal }),
+        api.authedRequest(`${MONITORING}/devices?${params}`, { signal }),
+        api.authedRequest(`${MONITORING}/alerts?limit=50`, { signal }),
+        api.authedRequest(`${MONITORING}/ssids?limit=200`, { signal }),
+        api.authedRequest(`${MONITORING}/vlans?limit=200`, { signal }),
       ]);
-      if (session !== state.session) return;
+      if (!current() || session !== state.session) return;
       if (stateFilter !== $('#devices-state').value || typeFilter !== $('#devices-type').value) return;
       local.hasData = summary.last_update_at != null;
       renderSummary(summary);
@@ -104,9 +109,9 @@ export function createInventory({ document, window, Option, state, api, textNode
       renderAlerts(alerts);
       wireless = {ssids, vlans};
       renderWireless();
-      if (local.plan) await openPlan(local.plan.id);
+      if (local.plan && !signal.aborted) await openPlan(local.plan.id, false, signal);
     } catch (error) {
-      if (session !== state.session || error.status === 401) return;
+      if (!current() || session !== state.session || error.status === 401) return;
       const banner = $('#inventory-stale');
       banner.hidden = false;
       banner.textContent = 'Sin conexión con la API de Netbot. Reintentando automáticamente…';
@@ -194,12 +199,12 @@ export function createInventory({ document, window, Option, state, api, textNode
   }
 
   async function refreshVlanTraffic() {
-    if (trafficRequest) return;
+    if (trafficRequest || document.visibilityState === 'hidden') return;
     const session = state.session;
     const request = new AbortController();
     trafficRequest = request;
     try {
-      const data = await api.authedRequest(`${MONITORING}/vlans/traffic`, {signal: request.signal});
+      const data = await api.authedRequest(`${MONITORING}/vlans/traffic`, {signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)])});
       if (!request.signal.aborted && session === state.session) {
         traffic = new Map(data.map((item) => [item.interface_key, item]));
       }
@@ -277,13 +282,13 @@ export function createInventory({ document, window, Option, state, api, textNode
     }
   }
 
-  async function openPlan(id, reloadImage = false) {
+  async function openPlan(id, reloadImage = false, signal) {
     const session = state.session;
     const token = ++local.planToken;
     try {
-      const plan = await api.authedRequest(`${MONITORING}/plans/${id}`);
+      const plan = await api.authedRequest(`${MONITORING}/plans/${id}`, { signal });
       const blob = reloadImage ? await api.authedRequest(`${MONITORING}/plans/${id}/image`, { raw: true }) : null;
-      if (session !== state.session || token !== local.planToken) return;
+      if (signal?.aborted || session !== state.session || token !== local.planToken) return;
       local.plan = plan;
       if (blob) {
         releaseImage();
@@ -294,7 +299,7 @@ export function createInventory({ document, window, Option, state, api, textNode
       $('#plan-delete').hidden = !local.canManage;
       renderPlan();
     } catch (error) {
-      if (session === state.session && token === local.planToken) $('#plan-status').textContent = error.message;
+      if (!signal?.aborted && session === state.session && token === local.planToken) $('#plan-status').textContent = error.message;
     }
   }
 
@@ -425,5 +430,6 @@ export function createInventory({ document, window, Option, state, api, textNode
   $('#devices-prev').addEventListener('click', () => { local.offset = Math.max(0, local.offset - PAGE_SIZE); refresh(); });
   $('#devices-next').addEventListener('click', () => { local.offset += PAGE_SIZE; refresh(); });
 
-  return { configureUser, reset, refresh, setWirelessVisible };
+  return { configureUser, reset, refresh, setWirelessVisible,
+    openFair: fairs.openFair, refreshFairs: () => fairs.configure(local.canManage) };
 }

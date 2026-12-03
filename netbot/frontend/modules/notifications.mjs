@@ -1,3 +1,5 @@
+import { createVisiblePolling } from './visible-polling.mjs';
+
 // Bandeja del equipo técnico. Solo muestra las notificaciones propias del usuario.
 const POLL_MS = 20000;
 
@@ -5,20 +7,19 @@ export function createNotifications({ document, window, state, api, textNode, on
   const $ = (selector) => document.querySelector(selector);
   const button = $('#notifications-button'), panel = $('#notifications-panel');
   const count = $('#notifications-count'), list = $('#notifications-list');
-  let timer = null, generation = 0;
+  const polling = createVisiblePolling({ document, window, interval: POLL_MS, read: readNotifications });
+  const refresh = () => polling.refresh(true);
 
   function reset() {
-    if (timer) window.clearInterval(timer);
-    timer = null; generation += 1;
+    polling.stop();
     button.hidden = true; panel.hidden = true; list.replaceChildren(); count.textContent = '0';
   }
 
   function configureUser(user) {
     const staff = user.permissions?.some((p) => ['tickets:manage', 'tickets:manage:assigned'].includes(p));
     button.hidden = !staff;
-    if (!staff) return Promise.resolve();
-    timer = window.setInterval(refresh, POLL_MS);
-    return refresh();
+    if (!staff) { polling.stop(); return Promise.resolve(); }
+    return polling.start();
   }
 
   function item(notification) {
@@ -46,16 +47,15 @@ export function createNotifications({ document, window, state, api, textNode, on
     return card;
   }
 
-  async function refresh() {
+  async function readNotifications({ signal, current }) {
     const session = state.session;
-    const current = ++generation;
     try {
-      const page = await api.authedRequest('/api/v1/notifications');
-      if (session !== state.session || current !== generation) return;
+      const page = await api.authedRequest('/api/v1/notifications', { signal });
+      if (session !== state.session || !current()) return;
       count.textContent = String(page.unread);
       list.replaceChildren(...(page.items.length ? page.items.map(item) : [textNode('p', 'Sin notificaciones.', 'empty-state')]));
     } catch (error) {
-      if (session === state.session && current === generation && error.status !== 401) list.replaceChildren(textNode('p', 'No se pudieron cargar las notificaciones. Reintentando…'));
+      if (session === state.session && current() && error.status !== 401) list.replaceChildren(textNode('p', 'No se pudieron cargar las notificaciones. Reintentando…'));
     }
   }
 
