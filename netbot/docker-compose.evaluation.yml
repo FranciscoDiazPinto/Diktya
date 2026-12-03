@@ -1,0 +1,52 @@
+# Evaluación local con datos simulados y volumen independiente.
+x-demo-backend: &demo-backend
+  build: .
+  image: netbot-evaluation-backend:local
+  environment:
+    ENVIRONMENT: development
+    DATABASE_URL: sqlite:////var/lib/netbot/evaluation.db
+    SECURITY_RATE_LIMIT_PATH: /var/lib/netbot/rate-limits.db
+    JWT_SECRET_KEY: ${NETBOT_EVAL_JWT_SECRET:?Genera NETBOT_EVAL_JWT_SECRET}
+    ADMIN_EMAIL: evaluador@example.com
+    ADMIN_PASSWORD: ${NETBOT_EVAL_ADMIN_PASSWORD:?Genera NETBOT_EVAL_ADMIN_PASSWORD}
+    MONITORING_PROVIDER: mock
+    MONITORING_COLLECTOR_ENABLED: "true"
+    UNIFI_ENABLED: "false"
+    UNIFI_INVENTORY_MODE: mock
+    UNIFI_WRITE_ENABLED: "false"
+    SSID_SECURITY_PROFILES_JSON: '{"evaluacion":{"type":"WPA2_PERSONAL","passphrase":"solo-datos-simulados","bands":[2.4,5]}}'
+    GOOGLE_LOGIN_ENABLED: "false"
+    GUEST_EMAIL_RECOVERY_ENABLED: "false"
+    TICKET_AGENT_ENABLED: "false"
+    FAIR_CATALOG_AGENT_ENABLED: "false"
+  volumes:
+    - evaluation_state:/var/lib/netbot
+
+services:
+  migrate:
+    <<: *demo-backend
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    healthcheck:
+      disable: true
+
+  api:
+    <<: *demo-backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  proxy:
+    build:
+      context: ./frontend
+    image: netbot-evaluation-frontend:local
+    ports:
+      - "127.0.0.1:${NETBOT_EVAL_PORT:-8080}:80"
+    volumes:
+      - ./deploy/nginx/evaluation.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  evaluation_state:

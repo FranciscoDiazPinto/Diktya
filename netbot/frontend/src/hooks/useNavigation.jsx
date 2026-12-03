@@ -34,6 +34,7 @@ export const VIEWS = [
   ],
   ["provisioning", "Cambios de red", ["changes:request", "vlan:reserve"]],
   ["csv", "Carga CSV y Excel", ["changes:request", "vlan:reserve"]],
+  ["change-log", "Registro de cambios", ["changes:request"]],
   ["audit", "Auditoría", ["audit:read", "changes:request"]],
   ["users", "Usuarios", ["users:manage"]],
   ["system", "Estado del sistema", ["monitoring:read"]],
@@ -43,7 +44,7 @@ export const MONITORING_VIEWS = new Set([
   "overview", "devices", "alerts", "wireless", "coverage", "interfaces",
   "clients", "firewall", "access-points-panel", "audit", "system",
 ]);
-export const OPERATION_VIEWS = ["chat", "provisioning", "csv", "tickets-panel", "support-panel", "users", "account"];
+export const OPERATION_VIEWS = ["chat", "provisioning", "csv", "change-log", "tickets-panel", "support-panel", "users", "account"];
 
 export const navId = (key) =>
   (({

@@ -54,6 +54,7 @@ export function Workspace({ runtime }) {
   }, [runtime]);
   useLayoutEffect(() => {
     features.current?.setWirelessVisible(view === "wireless");
+    features.current?.setHistoryMode(view === "change-log");
     if (view !== "support-panel") features.current?.support.clearWifiAccess();
     mobile.close(false);
     heading.current?.focus({ preventScroll: true });
@@ -296,9 +297,10 @@ export function Workspace({ runtime }) {
           <section className="chat-host" hidden={view !== "chat" || !canView("chat")} aria-label="Chat">
             <Markup.ChatMarkup />
           </section>
-          <div hidden={!["provisioning", "csv"].includes(view)}>
+          <div hidden={!["provisioning", "csv", "change-log"].includes(view) || !canView(view)}>
             <Markup.ProvisioningMarkup
               fileMode={view === "csv"}
+              historyMode={view === "change-log"}
               canReserve={user.permissions?.includes("vlan:reserve")}
             />
           </div>

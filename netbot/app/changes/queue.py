@@ -5,7 +5,7 @@ identificadores y nunca consulta estas tablas directamente.
 """
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import case, delete, select, update
 from sqlalchemy.orm import Session, aliased
 
 from app.auth.audit import record_event
@@ -63,8 +63,13 @@ def expire_approvals(db: Session, now: datetime) -> int:
     """Retira aprobaciones vencidas de la cola, sin tocar trabajos ya iniciados."""
     count = 0
     for kind, model in KINDS.items():
+        values = {'status': 'expired'}
+        if kind == 'ssid':
+            values.update(delivery_payload=None, delivery_status=case(
+                (model.delivery_status == 'pending', 'expired'), else_=model.delivery_status,
+            ))
         rows = db.execute(update(model).where(model.status == 'confirmed', model.expires_at <= now)
-                          .values(status='expired').returning(model.id, model.owner_id),
+                          .values(**values).returning(model.id, model.owner_id),
                           execution_options={'synchronize_session': False}).all()
         release_pending_plan_leases(db, kind, [plan_id for plan_id, _ in rows])
         for plan_id, owner in rows:

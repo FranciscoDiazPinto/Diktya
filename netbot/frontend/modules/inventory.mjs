@@ -11,7 +11,7 @@ const TYPE_LABELS = { ap: 'AP', switch: 'Switch', gateway: 'Gateway', firewall: 
 const STATE_PILL = { online: 'ok', degraded: 'warn', offline: 'block', maintenance: 'off', unknown: 'off' };
 const SOURCE_LABELS = { opnsense: 'OPNsense', unifi: 'UniFi', mock: 'Simulador' };
 
-export function createInventory({ document, window, Option, state, api, textNode, onScopeCreated }) {
+export function createInventory({ document, window, Option, state, api, textNode, onScopeCreated, onOpenCsv }) {
   const $ = (selector) => document.querySelector(selector);
   const MONITORING = '/api/v1/monitoring';
   const local = { offset: 0, canManage: false, plan: null, planUrl: null, selected: null, planToken: 0, hasData: false };
@@ -27,7 +27,7 @@ export function createInventory({ document, window, Option, state, api, textNode
   function emptyRow(colspan, message) { const td = textNode('td', message, 'empty-state'); td.colSpan = colspan; return row(td); }
 
   const fairs = createFairLayouts({
-    document, Option, state, api, onScopeCreated,
+    document, Option, state, api, onScopeCreated, onOpenCsv,
     onRefresh: () => local.plan ? openPlan(local.plan.id) : loadPlans(),
     onSelect: () => {
       clearPlan();
@@ -274,9 +274,16 @@ export function createInventory({ document, window, Option, state, api, textNode
       const plans = await api.authedRequest(`${MONITORING}/plans`);
       if (session !== state.session || fairId !== fairs.selectedId()) return;
       const select = $('#plan-select');
-      select.replaceChildren(new Option('Selecciona un plano', ''), ...plans.filter(plan => !local.canManage || (plan.fair_id ?? null) === fairId)
-        .map(plan => new Option(plan.name, String(plan.id))));
-      if (selectId) { select.value = String(selectId); await openPlan(selectId, true); }
+      const available = plans.filter(plan => !local.canManage || (plan.fair_id ?? null) === fairId);
+      select.replaceChildren(new Option(available.length ? 'Selecciona un plano' : 'Sin planos cargados', ''),
+        ...available.map(plan => new Option(plan.name, String(plan.id))));
+      const target = selectId ?? local.plan?.id ?? (fairId !== null ? available[0]?.id : null);
+      if (target != null && available.some(plan => plan.id === target)) {
+        select.value = String(target);
+        await openPlan(target, true);
+      } else if (fairId !== null) {
+        $('#plan-status').textContent = 'Esta feria aún no tiene planos. Carga una imagen PNG o JPEG para empezar.';
+      }
     } catch (error) {
       if (session === state.session && fairId === fairs.selectedId()) $('#plan-status').textContent = error.message;
     }
@@ -328,6 +335,7 @@ export function createInventory({ document, window, Option, state, api, textNode
     const current = () => session === state.session && local.plan?.id === planId && local.selected === id;
     local.selected = id;
     renderPlan();
+    if (local.canManage) $('#plan-status').textContent = 'Pulsa la imagen para guardar la ubicación del AP seleccionado.';
     try {
       const device = await api.authedRequest(`${MONITORING}/devices/${id}`);
       if (!current()) return;
@@ -359,8 +367,9 @@ export function createInventory({ document, window, Option, state, api, textNode
     try {
       await api.authedRequest(`${MONITORING}/plans/${planId}/placements/${id}`, { method: 'PUT', body: JSON.stringify({ x: clamp(x), y: clamp(y) }) });
       if (!current()) return;
+      $('#plan-status').textContent = 'Ubicación guardada.';
       await openPlan(planId);
-      if (session === state.session && local.plan?.id === planId && local.selected === id) await selectDevice(id);
+
     } catch (error) { if (current()) $('#plan-status').textContent = error.message; }
   }
 
@@ -392,10 +401,10 @@ export function createInventory({ document, window, Option, state, api, textNode
     const file = $('#plan-file').files?.[0];
     if (!file || !['image/png', 'image/jpeg'].includes(file.type)) { $('#plan-status').textContent = 'Selecciona una imagen PNG o JPEG.'; return; }
     const session = state.session, fairId = fairs.selectedId();
+    const name = encodeURIComponent($('#plan-name').value.trim());
     $('#plan-upload').disabled = true;
     try {
       const body = new Uint8Array(await file.arrayBuffer());
-      const name = encodeURIComponent($('#plan-name').value.trim());
       if (session !== state.session || fairId !== fairs.selectedId()) return;
       const group = fairId === null ? '' : `&fair_id=${fairId}`;
       const plan = await api.authedRequest(`${MONITORING}/plans?name=${name}${group}`, { method: 'POST', headers: { 'Content-Type': file.type }, body });

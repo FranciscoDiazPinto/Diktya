@@ -166,7 +166,7 @@ class DeviceRestartService:
         return result
 
     def read(self, plan: DeviceRestartPlan, state: str | None = None):
-        status = 'expired' if plan.status == 'preview' and as_utc(plan.expires_at) <= utc_now() else plan.status
+        status = 'expired' if plan.status in ('preview', 'confirmed') and as_utc(plan.expires_at) <= utc_now() else plan.status
         clients = plan.connected_clients
         impact = ('No se pudo determinar cuántos clientes están conectados.' if clients is None
                   else f'{clients} cliente(s) conectados se desconectarán durante el reinicio.')

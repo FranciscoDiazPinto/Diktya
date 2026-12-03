@@ -147,6 +147,9 @@ export function mountFeatures(root, runtime, navigate) {
   });
   const inventory = createInventory({
     onScopeCreated: addScope,
+    onOpenCsv: id => {
+      if (navigation.navigate("csv")) ssidPlans.selectScope(id);
+    },
     document,
     window,
     Option,
@@ -209,6 +212,10 @@ export function mountFeatures(root, runtime, navigate) {
   return {
     support,
     setWirelessVisible: inventory.setWirelessVisible,
+    setHistoryMode(visible) {
+      ssidPlans.setHistoryMode(visible);
+      changePlans.setHistoryMode(visible);
+    },
     dispose() {
       scope.dispose();
       for (const feature of features) feature.reset();

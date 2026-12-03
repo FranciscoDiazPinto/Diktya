@@ -4,6 +4,7 @@
 #   docker compose -f docker-compose.prod.yml build
 #   docker compose -f docker-compose.prod.yml run --rm migrate
 #   docker compose -f docker-compose.prod.yml up -d
+#   docker compose -f docker-compose.prod.yml --profile worker up -d --build worker  # tras configurar escrituras
 #
 # El desarrollo local sigue usando docker-compose.yml (solo PostgreSQL).
 # Contraseñas: generarlas con `python -c "import secrets; print(secrets.token_urlsafe(32))"`

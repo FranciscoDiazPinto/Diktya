@@ -108,6 +108,27 @@ test('el plano colorea por estado, lista los AP sin ubicar y permite ubicar uno'
   const put = ui.calls.find(({ options }) => options?.method === 'PUT');
   assert.ok(put.path.endsWith('/plans/1/placements/8'));
   assert.deepEqual(JSON.parse(put.options.body), { x: 0.5, y: 0.25 });
+  assert.equal(ui.$('#plan-status').textContent, 'Ubicación guardada.');
+});
+
+test('al retomar una feria abre un plano de esa feria y permite elegir otro', async () => {
+  const ui = setup(async (path) => {
+    if (path.endsWith('/fair-layouts')) return [{ id: 12, name: 'Feria Hall' }];
+    if (path.endsWith('/plans')) return [
+      { id: 4, name: 'Plano general' },
+      { id: 1, name: 'Hall', fair_id: 12 },
+      { id: 2, name: 'Acceso', fair_id: 12 },
+      { id: 3, name: 'Otra feria', fair_id: 14 },
+    ];
+    return responses(path);
+  });
+  await ui.controller.configureUser(admin);
+  await ui.controller.openFair(12);
+  const select = ui.$('#plan-select');
+  assert.equal(select.value, '1');
+  assert.deepEqual(select.children.slice(1).map(option => option.textContent), ['Hall', 'Acceso']);
+  assert.equal(ui.$('#plan-stage').hidden, false);
+  assert.ok(ui.calls.some(({ path }) => path.endsWith('/plans/1/image')));
 });
 
 test('una respuesta tardía de otra sesión se descarta', async () => {

@@ -7,6 +7,10 @@ Netbot combina una API con FastAPI, PostgreSQL y Alembic con un dashboard web es
 - Python 3.11 o superior
 - Docker y Docker Compose
 
+## Evaluación con Docker
+
+Sigue la [guía de despliegue de evaluación](../maquinasVirtuales/README.md) para arrancar frontend, API y SQLite con datos simulados. La instalación con integraciones reales usa el Compose de producción y su perfil `worker`.
+
 ## Inicio local
 
 1. Crear el entorno: `python3 -m venv .venv` y activarlo con `source .venv/bin/activate`.

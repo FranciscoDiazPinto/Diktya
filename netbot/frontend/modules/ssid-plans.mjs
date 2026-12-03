@@ -1,22 +1,29 @@
+import { isPendingPlan } from './plan-visibility.mjs';
+
 // Propuestas y confirmación por API; ninguna escritura de red desde el LLM.
 export function createSsidPlans({document, Option, state, api, textNode, captureChat, isChatCurrent, chatMessages, onOpenPlans = () => {}, onScopeCreated = () => {}, onCatalogApproved = () => {}}) {
   const $ = s => document.querySelector(s), panel = $('#ssid-panel'), scope = $('#ssid-scope');
   const planList = $('#ssid-plan-list');
-  const showDiscarded = $('#ssid-show-discarded');
+  const historyLink = $('#change-log-link');
+  let historyMode = false;
   const emptyPlans = $('#ssid-plans-empty');
   const planCards = new Map();
 
   function applyPlanFilter() {
     let visible = false;
     for (const [card, plan] of planCards) {
-      const expired = plan.status === 'expired'
-        || (plan.status === 'preview' && Date.parse(plan.expires_at) <= Date.now());
-      card.hidden = !showDiscarded.checked && (expired || plan.status === 'cancelled');
+      card.hidden = historyMode === isPendingPlan(plan);
       visible ||= !card.hidden;
     }
     emptyPlans.hidden = visible;
+    emptyPlans.textContent = historyMode ? 'No hay altas de SSID en el registro.' : 'No hay propuestas de SSID pendientes.';
   }
-  showDiscarded.addEventListener('change', applyPlanFilter);
+  function setHistoryMode(visible) {
+    if (visible === historyMode) return;
+    historyMode = visible;
+    applyPlanFilter();
+    if (visible && !panel.hidden) void refresh();
+  }
   let generation = 0, options = null, aps = [], busy = false;
   const capture = () => ({session:state.session,generation});
   const current = c => c.session === state.session && c.generation === generation;
@@ -25,6 +32,7 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
   const previewButton = $('#fair-closure-preview');
   const confirmButton = $('#fair-closure-confirm');
   const summary = $('#fair-closure-summary');
+  const closureStatus = $('#fair-closure-status');
   const successorForm = $('#fair-successor');
   const successorUsers = $('#fair-successor-users');
   let closurePreview = null;
@@ -116,6 +124,8 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
   function clearClosure() {
     closurePreview = null;
     summary.replaceChildren();
+    summary.hidden = true;
+    closureStatus.textContent = '';
     confirmButton.hidden = true;
     successorForm.hidden = true;
     $('#fair-successor-assignees').hidden = true;
@@ -127,6 +137,7 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
   function showClosure(result) {
     clearClosure();
     closurePreview = result;
+    summary.hidden = false;
     closed = !result.accepts_changes;
     summary.append(textNode('p', `${result.event_name} · ${closed ? 'Cambios bloqueados' : 'Acepta cambios'}`));
     const kinds = {ssid: 'Alta de SSID', vlan: 'Cambio de VLAN', vlan_batch: 'Lote de cambios de VLAN', restart: 'Reinicio'};
@@ -218,26 +229,32 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
     const context = capture();
     const endpoint = `/wifi-scopes/${Number(scope.value)}/closure-`;
     const approval = confirm ? {method: 'POST', body: JSON.stringify({revision: closurePreview.revision})} : {};
-    clearClosure();
     controls(true);
+    closureStatus.textContent = confirm ? 'Confirmando el cierre…' : 'Consultando el cierre del ámbito…';
     try {
       const result = await request(endpoint + (confirm ? 'confirm' : 'preview'), approval);
       if (!current(context)) return;
-      showClosure(result);
-      $('#ssid-status').textContent = confirm
+      const updated = confirm || closurePreview?.revision !== result.revision;
+      if (updated) showClosure(result);
+      closureStatus.textContent = confirm
         ? result.blockers.length
           ? 'Cambios bloqueados. Quedan trabajos activos o pendientes de conciliación.'
           : 'Cambios bloqueados para esta feria.'
-        : 'Vista previa disponible. Revisa los planes y las reservas antes de confirmar.';
+        : result.accepts_changes
+          ? 'Vista previa disponible. Revisa los planes y las reservas antes de confirmar.'
+          : 'Este ámbito ya está cerrado. Revisa las reservas y los trabajos pendientes.';
+      summary.focus();
       if (confirm) { clearCatalog(); await refresh(); }
-      if (current(context)) await loadSuccessorUsers(context, result);
+      if (updated && current(context)) await loadSuccessorUsers(context, result);
     } catch (error) {
-      if (current(context)) $('#ssid-status').textContent = error.message;
-    } finally {
       if (current(context)) {
-        controls(false);
-        if (confirm) previewButton.focus();
+        closurePreview = null;
+        confirmButton.hidden = successorForm.hidden = true;
+        closureStatus.textContent = `${error.message} Vuelve a revisar el cierre.`;
+        closureStatus.focus();
       }
+    } finally {
+      if (current(context)) controls(false);
     }
   }
 
@@ -251,6 +268,8 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
     previewButton.disabled = value || !scope.value;
     confirmButton.disabled = value;
     $('#fair-successor-submit').disabled = value;
+    $('#fair-successor-name').disabled = value;
+    $('#fair-successor-event').disabled = value;
     $('#fair-catalog-refresh').disabled = value;
     catalogStart.querySelector('button[type=submit]')?.toggleAttribute('disabled', value);
   }
@@ -261,7 +280,7 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
     clearCatalog();
     $('#ssid-network').replaceChildren(new Option('Selecciona una red','')); $('#ssid-profile').replaceChildren(new Option('Selecciona un perfil',''));
     $('#ssid-aps').replaceChildren(); planList.replaceChildren();
-    planCards.clear(); showDiscarded.checked = false; emptyPlans.hidden = true;
+    planCards.clear(); historyLink.hidden = true; emptyPlans.hidden = true;
     for (const id of ['ssid-name','ssid-purpose','ssid-csv','ssid-delivery-passphrase','ssid-delivery-recipient']) $(`#${id}`).value = '';
     $('#ssid-source').textContent = ''; $('#ssid-status').textContent = ''; controls(false);
   }
@@ -315,11 +334,13 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
       }
     }
     const selected = new Set();
+    const inputs = [];
     const confirm = textNode('button','Confirmar las filas seleccionadas'); confirm.type = 'button'; confirm.disabled = true;
-    const valid = plan.status === 'preview' && new Date(plan.expires_at).getTime() > Date.now();
+    const valid = isPendingPlan(plan);
     for (const row of plan.rows) {
       const line = document.createElement('label'), check = document.createElement('input'); check.type = 'checkbox';
       check.disabled = !valid || !!row.errors.length || !row.proposal;
+      inputs.push(check);
       const p = row.proposal;
       const vlan = row.vlan_tag != null ? `VLAN ${row.vlan_tag}` : p?.network_id;
       line.append(check, textNode('span', ` Fila ${row.row_number}: ${p ? `${p.ssid} → ${vlan} · AP: ${p.ap_ids.join(', ')} · perfil ${p.security_profile}` : 'Sin propuesta'}${row.errors.length ? ' · '+row.errors.join(' ') : ''}`));
@@ -329,8 +350,9 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
         confirm.disabled = selected.size === 0;
       }); card.append(line);
     }
+    const feedback = textNode('p','');
+    feedback.setAttribute('role', 'status');
     if (valid) {
-      const feedback = textNode('p','');
       confirm.addEventListener('click', async () => {
         if (!current(context) || !selected.size || confirm.disabled) return;
         confirm.disabled = true;
@@ -339,11 +361,16 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
           if (!current(context)) return;
           planCards.set(card, result);
           updateTitle(result.status);
-          feedback.textContent = `${result.selection.length} fila(s) aprobadas. Pendientes del ejecutor; usa Recuperar planes para consultar el resultado.`;
           for (const input of inputs) input.disabled = true;
+          $('#ssid-status').textContent = `${result.selection.length} fila(s) aprobadas. Consulta el Registro de cambios.`;
+          applyPlanFilter();
+          if (card.hidden) historyLink.focus();
+          void refresh();
         } catch (error) { if (current(context)) { feedback.textContent = error.message; confirm.disabled = false; } }
       });
-      const inputs = [...card.children].flatMap(n => n.children ? [...n.children].filter(c => c.type === 'checkbox') : []);
+      card.append(confirm);
+    }
+    if (valid || plan.status === 'confirmed') {
       const cancel = textNode('button','Cancelar propuesta'); cancel.type = 'button';
       cancel.addEventListener('click',async () => {
         if (!current(context) || cancel.disabled) return; cancel.disabled = confirm.disabled = true;
@@ -353,15 +380,17 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
           planCards.set(card, result);
           updateTitle(result.status);
           feedback.textContent = 'Propuesta cancelada.';
-          $('#ssid-status').textContent = 'Propuesta cancelada. Puedes verla con Mostrar descartadas.';
+          $('#ssid-status').textContent = 'Propuesta cancelada. Puedes verla en el Registro de cambios.';
           for (const input of inputs) input.disabled = true;
           applyPlanFilter();
-          if (card.hidden) showDiscarded.focus();
+          if (card.hidden) historyLink.focus();
+          else void refresh();
         }
         catch(error) { if(current(context)) {feedback.textContent=error.message;cancel.disabled=false;confirm.disabled=!selected.size;} }
       });
-      card.append(confirm,cancel,feedback);
-    } else if (plan.status === 'confirmed') card.append(textNode('p','Aprobación registrada. Pendiente del ejecutor de cambios; consulta su resultado antes de afirmar que se desplegó.'));
+      card.append(cancel,feedback);
+    }
+    if (plan.status === 'confirmed') card.append(textNode('p','Aprobación registrada. Pendiente del ejecutor de cambios; consulta su resultado antes de afirmar que se desplegó.'));
     for (const result of plan.execution_results || []) card.append(textNode('p', `${result.ssid}: ${result.status}${result.external_id ? ' · ID '+result.external_id : ''}`));
     if (plan.status === 'completed') card.append(textNode('p','Configuración releída y verificada en el controlador. No equivale a una prueba de conexión Wi-Fi o Internet.'));
     if (['executing','uncertain'].includes(plan.status)) card.append(textNode('p','El trabajo no se reintenta automáticamente. Un estado incierto requiere conciliación del equipo técnico.'));
@@ -375,8 +404,9 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
           const resumed = await request(`/ssid-plans/${plan.id}/retry`, {method: 'POST'});
           if (!current(context)) return;
           const previewCard = showPlan(resumed);
-          $('#ssid-status').textContent = 'Propuesta preparada con las filas pendientes. Revisa y confirma para continuar.';
-          previewCard.focus();
+          $('#ssid-status').textContent = 'Propuesta preparada con las filas pendientes. Revísala en Cambios de red.';
+          if (previewCard.hidden) historyLink.focus();
+          else previewCard.focus();
         } catch (error) {
           if (!current(context)) return;
           $('#ssid-status').textContent = error.message;
@@ -406,6 +436,7 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
   async function configureUser(user) {
     if(!user.permissions?.includes('changes:request')) return;
     panel.hidden = false;
+    historyLink.hidden = false;
     closure.hidden = !user.permissions.includes('networks:manage');
     $('#ssid-open-fair-layout').hidden = true;
     const context = capture();
@@ -417,7 +448,7 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
       await refresh();
     } catch(error) { if(current(context)) $('#ssid-status').textContent = error.message; }
   }
-  scope.addEventListener('change',async () => {
+  async function loadScope() {
     closed = false; clearClosure(); clearCatalog();
     generation += 1; options = null; aps = []; $('#ssid-aps').replaceChildren(); $('#ssid-source').textContent=''; controls(false);
     $('#ssid-network').replaceChildren(new Option('Selecciona una red','')); $('#ssid-profile').replaceChildren(new Option('Selecciona un perfil',''));
@@ -431,7 +462,8 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
       for(const ap of result.aps) { const label=document.createElement('label'), check=document.createElement('input');check.type='checkbox';label.append(check,textNode('span',ap.name));$('#ssid-aps').append(label);aps.push({id:ap.id,check}); }
     } catch(error) { if(current(context)) $('#ssid-status').textContent = error.message; }
     finally { if(current(context)) {controls(false);await refresh();} }
-  });
+  }
+  scope.addEventListener('change', loadScope);
   function common() {
     const ap_ids = aps.filter(a=>a.check.checked).map(a=>a.id);
     if(!options || !ap_ids.length || !$('#ssid-profile').value) throw new Error('Selecciona un ámbito, al menos un AP y un perfil de seguridad.');
@@ -510,5 +542,12 @@ export function createSsidPlans({document, Option, state, api, textNode, capture
     if (!scope.value) $('#ssid-status').textContent = 'Selecciona un ámbito para consultar AP y VLAN autorizados.';
   }
 
-  return {reset,configureUser,renderProposal,refresh,addScope};
+  function selectScope(id) {
+    const value = String(id);
+    if (scope.value === value || ![...scope.options].some(option => option.value === value)) return;
+    scope.value = value;
+    void loadScope();
+  }
+
+  return {reset,configureUser,renderProposal,refresh,addScope,selectScope,setHistoryMode};
 }

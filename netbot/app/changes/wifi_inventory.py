@@ -5,6 +5,25 @@ from app.core.config import Settings
 from app.core.errors import ServiceUnavailable
 
 
+def _inventory_error(resource: str, exc: Exception) -> ServiceUnavailable:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        detail = {
+            401: 'UniFi rechazó la autenticación.',
+            403: 'La clave UniFi no tiene permiso para consultar este recurso.',
+            404: 'Revisa el sitio, la ruta y la versión de UniFi Network.',
+            429: 'UniFi limitó temporalmente las consultas.',
+        }.get(status, 'UniFi respondió con un estado inesperado.')
+        return ServiceUnavailable(f'UniFi · {resource} · HTTP {status}. {detail}')
+    if isinstance(exc, httpx.TimeoutException):
+        detail = 'Se agotó el tiempo de espera.'
+    elif isinstance(exc, httpx.TransportError):
+        detail = 'No se pudo establecer la conexión. Revisa conectividad y TLS.'
+    else:
+        detail = 'La respuesta no coincide con el formato de inventario esperado.'
+    return ServiceUnavailable(f'UniFi · {resource}. {detail}')
+
+
 def _broadcast_network_id(broadcast, network_ids, default_network_id):
     reference = broadcast.get('network')
     if not isinstance(reference, dict):
@@ -58,8 +77,8 @@ class WifiInventory:
                 rows = await self._pages(client, 'sites')
             return [{'id': row['id'], 'name': row.get('name') or row['id'],
                      'reference': row.get('internalReference')} for row in rows]
-        except (httpx.HTTPError, KeyError, TypeError, ValueError):
-            raise ServiceUnavailable('No se pudo consultar el listado de sitios UniFi.') from None
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            raise _inventory_error('sitios', exc) from None
 
     async def read(self, site_id: str) -> dict:
         s = self.settings
@@ -71,6 +90,7 @@ class WifiInventory:
                            {'id':'ap-hall','name':'AP Hall','state':'ONLINE'},
                            {'id':'ap-norte','name':'AP Sala Norte','state':'ONLINE'}],
                     'networks':[{'id':'demo-network-20','name':'VLAN demo 20','tag':20}], 'ssids':[]}
+        resource = 'versión de Network'
         try:
             async with self._client() as client:
                 info = await client.get('info')
@@ -79,21 +99,26 @@ class WifiInventory:
                 if not isinstance(version, str) or not version:
                     raise ValueError()
                 base = f'sites/{quote(site_id, safe="")}'
+                resource = 'dispositivos'
                 devices = await self._pages(client, f'{base}/devices')
+                aps = [{'id': d['id'], 'name': d['name'], 'state': d.get('state')}
+                       for d in devices if 'accessPoint' in d.get('features', [])]
+                resource = 'redes y VLAN'
                 networks = await self._pages(client, f'{base}/networks')
-                broadcasts = await self._pages(client, f'{base}/wifi/broadcasts')
+                mapped_networks = [{'id': n['id'], 'name': n['name'], 'tag': n['vlanId']} for n in networks]
                 default_ids = [n['id'] for n in networks if n.get('default') is True]
                 default_id = default_ids[0] if len(default_ids) == 1 else None
                 network_ids = {n['id'] for n in networks}
+                resource = 'SSID'
+                broadcasts = await self._pages(client, f'{base}/wifi/broadcasts')
                 return {'source':'unifi', 'simulated':False, 'site_id':site_id, 'application_version':version,
-                        'aps':[{'id':d['id'],'name':d['name'],'state':d.get('state')} for d in devices if 'accessPoint' in d.get('features',[])],
-                        'networks':[{'id':n['id'],'name':n['name'],'tag':n['vlanId']} for n in networks],
+                        'aps':aps, 'networks':mapped_networks,
                         'ssids':[{'id':b['id'], 'ssid':b['name'],
                                   'network_id':_broadcast_network_id(b, network_ids, default_id)}
                                  for b in broadcasts]}
-        except (httpx.HTTPError, KeyError, TypeError, ValueError):
-            # No propagar headers, URL ni cuerpos del controlador.
-            raise ServiceUnavailable('No se pudo obtener un inventario UniFi completo. Revisa versión, permisos, ruta y TLS.') from None
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            # Los mensajes públicos se construyen sin URL, cabeceras ni cuerpo.
+            raise _inventory_error(resource, exc) from None
 
 
 

@@ -465,17 +465,6 @@ export const CoverageMarkup = memo(function CoverageMarkup() {
             <p className="panel-kicker">{"RECINTO"}</p>
             <h2>{"Planos de cobertura"}</h2>
           </div>
-          <div className="panel-tools">
-            <label className="toggle-option" htmlFor="plan-select">
-              {"Plano"}
-            </label>
-            <select id="plan-select">
-              <option value="">{"Selecciona un plano"}</option>
-            </select>
-            <button id="plan-delete" type="button" hidden>
-              {"Eliminar plano"}
-            </button>
-          </div>
         </div>
         <section id="fair-layout" hidden aria-labelledby="fair-layout-title">
           <h3 id="fair-layout-title">Preparación de feria</h3>
@@ -488,7 +477,6 @@ export const CoverageMarkup = memo(function CoverageMarkup() {
           <select id="fair-layout-select">
             <option value="">Planos generales</option>
           </select>
-          <p>Elige una feria para continuar su preparación o abre Nueva feria para empezar.</p>
           <details id="fair-layout-new">
             <summary>Nueva feria</summary>
             <form id="fair-layout-create" aria-labelledby="fair-layout-create-title"
@@ -499,43 +487,61 @@ export const CoverageMarkup = memo(function CoverageMarkup() {
               <label htmlFor="fair-layout-site">Sitio UniFi (obligatorio)</label>
               <select id="fair-layout-site" name="site_id" required />
               <button id="fair-layout-create-button" type="submit">Crear feria</button>
+              <p id="fair-layout-create-status" role="status" tabIndex={-1}></p>
             </form>
           </details>
           <button id="fair-layout-refresh" type="button" hidden>Actualizar inventario de AP</button>
           <p id="fair-layout-status" role="status"></p>
+          <button id="fair-layout-review-access" type="button" aria-controls="fair-layout-access" aria-expanded="false" hidden>Revisar recursos para CSV y Excel</button>
           <a id="fair-layout-open-csv" href="#csv" hidden>Ir a Carga CSV y Excel</a>
         </section>
-        <form id="plan-form" className="chat-controls" hidden>
-          <label htmlFor="plan-name">{"Nombre"}</label>
-          <input id="plan-name" maxLength="120" required />
-          <label htmlFor="plan-file">{"Imagen PNG o JPEG"}</label>
-          <input
-            id="plan-file"
-            type="file"
-            accept="image/png,image/jpeg"
-            required
-          />
-          <button id="plan-upload" type="submit">
-            {"Cargar plano"}
-          </button>
-        </form>
-        <p id="plan-status" role="status"></p>
-        <div className="plan-layout">
-          <div className="plan-stage" id="plan-stage" hidden>
-            <img id="plan-image" alt="Plano del recinto" />
-            <div id="plan-markers"></div>
+        <section aria-labelledby="fair-plan-heading">
+          <h3 id="fair-plan-heading">Planos y ubicación de AP</h3>
+          <div className="panel-tools">
+            <label className="toggle-option" htmlFor="plan-select">
+              {"Plano"}
+            </label>
+            <select id="plan-select">
+              <option value="">{"Selecciona un plano"}</option>
+            </select>
+            <button id="plan-delete" type="button" hidden>
+              {"Eliminar plano"}
+            </button>
           </div>
-          <aside className="plan-side">
-            <h3>{"Sin ubicar"}</h3>
-            <div id="plan-unplaced"></div>
-            <h3>{"AP seleccionado"}</h3>
-            <div id="plan-detail">
-              <p className="empty-state">{"Selecciona un AP."}</p>
+          <form id="plan-form" className="chat-controls" aria-labelledby="fair-plan-heading" hidden>
+            <label htmlFor="plan-name">Nombre del plano</label>
+            <input id="plan-name" name="name" maxLength="120" required />
+            <label htmlFor="plan-file">{"Imagen PNG o JPEG"}</label>
+            <input
+              id="plan-file"
+              name="image"
+              type="file"
+              accept="image/png,image/jpeg"
+              required
+            />
+            <button id="plan-upload" type="submit">
+              {"Cargar plano"}
+            </button>
+          </form>
+          <p id="plan-status" role="status"></p>
+          <div className="plan-layout">
+            <div className="plan-stage" id="plan-stage" hidden>
+              <img id="plan-image" alt="Plano del recinto" />
+              <div id="plan-markers"></div>
             </div>
-          </aside>
-        </div>
+            <aside className="plan-side">
+              <h3>AP por ubicar</h3>
+              <p>Selecciona un AP y pulsa su ubicación en la imagen.</p>
+              <div id="plan-unplaced"></div>
+              <h3>{"AP seleccionado"}</h3>
+              <div id="plan-detail">
+                <p className="empty-state">{"Selecciona un AP."}</p>
+              </div>
+            </aside>
+          </div>
+        </section>
         <details id="fair-layout-access" hidden>
-          <summary>3. Habilitar Carga CSV y Excel</summary>
+          <summary id="fair-layout-access-summary">3. Habilitar Carga CSV y Excel</summary>
           <p>Debes elegir al menos un AP ubicado, una VLAN existente y un perfil Wi-Fi. Esta selección es el ámbito: define qué recursos podrán usarse en la carga.</p>
           <button id="fair-layout-options" type="button">Volver a consultar opciones</button>
           <form id="fair-layout-publish" aria-labelledby="fair-layout-publish-title" method="post" hidden>
@@ -882,13 +888,17 @@ export const TicketsMarkup = memo(function TicketsMarkup() {
 export const ProvisioningMarkup = memo(function ProvisioningMarkup({
   canReserve = false,
   fileMode = false,
+  historyMode = false,
 }) {
   return (
     <section
       id="view-provisioning"
       className="app-view"
-      aria-label={fileMode ? "Carga CSV y Excel" : "Cambios de red"}
+      aria-label={historyMode ? "Registro de cambios" : fileMode ? "Carga CSV y Excel" : "Cambios de red"}
     >
+      <a href={historyMode ? "#provisioning" : "#change-log"} id="change-log-link" hidden>
+        {historyMode ? "Volver a Cambios de red" : "Abrir registro de cambios"}
+      </a>
       {"\n"}
       <section
         className="panel support-panel"
@@ -899,21 +909,21 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
         {"\n            "}
         <div className="panel-heading">
           <div>
-            <p className="panel-kicker">{"APROVISIONAMIENTO · PROPUESTAS"}</p>
-            <h2 id="ssid-heading">{fileMode ? "Altas desde CSV o Excel" : "Planes de SSID por ámbito"}</h2>
+            <p className="panel-kicker">{historyMode ? "HISTORIAL" : "APROVISIONAMIENTO · PROPUESTAS"}</p>
+            <h2 id="ssid-heading">{historyMode ? "Altas de SSID" : fileMode ? "Altas desde CSV o Excel" : "Planes de SSID por ámbito"}</h2>
           </div>
           <button id="ssid-refresh" type="button">
-            {"Recuperar planes"}
+            {historyMode ? "Actualizar registro de SSID" : "Recuperar planes"}
           </button>
         </div>
         {"\n            "}
-        <p className="chat-intro">
+        <p className="chat-intro" hidden={historyMode}>
           {
             "Prepara una creación o carga CSV con AP concretos y VLAN existentes. Confirmar registra la aprobación. Un ejecutor separado aplica los cambios solo si está configurado; recupera los planes para consultar su estado."
           }
         </p>
         {"\n            "}
-        <form id="ssid-form" className="support-form">
+        <form id="ssid-form" className="support-form" hidden={historyMode}>
           {"\n              "}
           <label htmlFor="ssid-scope">{"Ámbito autorizado"}</label>
           <select id="ssid-scope">
@@ -983,7 +993,7 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
         </form>
         <p id="ssid-status" role="status" tabIndex={-1}></p>
         {"\n            "}
-        <div hidden={fileMode}>
+        <div hidden={fileMode || historyMode}>
         <section id="fair-closure" hidden aria-labelledby="fair-closure-heading">
           <details id="fair-catalog" hidden>
             <summary>Catálogo de la feria</summary>
@@ -1002,7 +1012,8 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
           <button id="fair-closure-preview" type="button" disabled>
             Revisar cierre del ámbito
           </button>
-          <div id="fair-closure-summary"></div>
+          <p id="fair-closure-status" role="status" tabIndex={-1}></p>
+          <div id="fair-closure-summary" role="region" aria-label="Resumen del cierre" tabIndex={-1} hidden></div>
           <button id="fair-closure-confirm" type="button" hidden>
             Confirmar cierre del ámbito
           </button>
@@ -1022,10 +1033,6 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
         </section>
         </div>
         {"\n            "}
-        <label className="toggle-option">
-          <input id="ssid-show-discarded" type="checkbox" aria-controls="ssid-plan-list" />
-          Mostrar descartadas
-        </label>
         <p id="ssid-plans-empty" hidden>No hay propuestas para mostrar.</p>
         <div id="ssid-plan-list" className="reservation-list"></div>
         {"\n          "}
@@ -1041,7 +1048,7 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
         {"\n            "}
         <div className="panel-heading">
           <div>
-            <p className="panel-kicker">{"CAMBIOS CONTROLADOS · PROPUESTAS"}</p>
+            <p className="panel-kicker">{historyMode ? "HISTORIAL" : "CAMBIOS CONTROLADOS · PROPUESTAS"}</p>
             <h2 id="changes-heading">
               {"Cambio de VLAN y reinicio de equipos"}
             </h2>
@@ -1051,7 +1058,7 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
           </button>
         </div>
         {"\n            "}
-        <p className="chat-intro">
+        <p className="chat-intro" hidden={historyMode}>
           {
             "Prepara la propuesta, revisa su impacto y confírmala. Sin confirmación no se ejecuta nada. Un ejecutor separado aplica el cambio, lo verifica y, si falla, restaura el estado anterior o abre un ticket. Un reinicio no se puede deshacer."
           }
@@ -1062,10 +1069,10 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
           <select id="changes-scope">
             <option value="">{"Selecciona un ámbito"}</option>
           </select>
-          <p id="changes-source" role="status"></p>
+          <p id="changes-source" role="status" hidden={historyMode}></p>
         </div>
         {"\n            "}
-        <form id="vlan-change-form" className="support-form">
+        <form id="vlan-change-form" className="support-form" hidden={historyMode}>
           {"\n              "}
           <h3>{"Cambiar la VLAN de un SSID existente"}</h3>
           {"\n              "}
@@ -1096,16 +1103,16 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
         {"\n            "}
         <section aria-labelledby="vlan-batch-heading" className="support-form">
           <h3 id="vlan-batch-heading">Cambios de VLAN en lote</h3>
-          <button id="vlan-batch-add" type="button" disabled>Agregar selección al lote</button>
-          <ol id="vlan-batch-draft"></ol>
-          <button id="vlan-batch-preview" type="button" disabled>Revisar lote</button>
-          <label htmlFor="vlan-batch-history">Lotes anteriores del ámbito</label>
+          <button id="vlan-batch-add" type="button" hidden={historyMode} disabled>Agregar selección al lote</button>
+          <ol id="vlan-batch-draft" hidden={historyMode}></ol>
+          <button id="vlan-batch-preview" type="button" hidden={historyMode} disabled>Revisar lote</button>
+          <label htmlFor="vlan-batch-history">{historyMode ? "Lotes registrados del ámbito" : "Lotes pendientes del ámbito"}</label>
           <select id="vlan-batch-history" disabled>
             <option value="">Selecciona un lote</option>
           </select>
           <div id="vlan-batch-detail"></div>
         </section>
-        <form id="restart-form" className="support-form">
+        <form id="restart-form" className="support-form" hidden={historyMode}>
           {"\n              "}
           <h3>{"Reiniciar un equipo"}</h3>
           {"\n              "}
@@ -1138,6 +1145,7 @@ export const ProvisioningMarkup = memo(function ProvisioningMarkup({
         {"\n            "}
         <p id="changes-status" role="status" aria-live="polite"></p>
         {"\n            "}
+        <p id="changes-plans-empty" hidden></p>
         <div id="changes-plan-list" className="reservation-list"></div>
         {"\n          "}
       </section>

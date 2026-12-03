@@ -1,3 +1,5 @@
+import { isPendingPlan } from './plan-visibility.mjs';
+
 // Cambio de VLAN y reinicio de equipos: propuesta, confirmación explícita y seguimiento.
 // Confirmar registra la aprobación; la ejecución, verificación y recuperación son del worker.
 const STATUS = {
@@ -36,7 +38,10 @@ const RESULT = {
 export function createChangePlans({document, Option, state, api, textNode, captureChat, isChatCurrent, chatMessages, onOpenPlans = () => {}}) {
   const $ = id => document.querySelector('#' + id);
   const panel = $('changes-panel'), scope = $('changes-scope'), list = $('changes-plan-list'), status = $('changes-status');
-  let generation = 0, admin = false, loaded = false;
+  const historyLink = $('change-log-link');
+  const planCards = new Map();
+  let generation = 0, admin = false, loaded = false, historyMode = false;
+  let batches = [], batchShown = null;
   const capture = () => ({session: state.session, generation});
   const current = c => c.session === state.session && c.generation === generation;
   const request = (path, extra = {}) => api.authedRequest(`/api/v1/changes${path}`, extra);
@@ -68,13 +73,14 @@ export function createChangePlans({document, Option, state, api, textNode, captu
 
   function showBatch(batch) {
     selectedBatch = batch.id;
+    batchShown = batch;
     batchDetail.replaceChildren();
     const title = textNode('h4', `Lote ${batch.id} · ${batchStatus(batch)}`);
     title.tabIndex = -1;
     batchDetail.append(title);
     const selected = new Set();
     const results = new Map(batch.results.map(result => [result.row_number, result]));
-    const reviewable = batch.status === 'preview' && new Date(batch.expires_at).getTime() > Date.now();
+    const reviewable = isPendingPlan(batch);
     const confirm = textNode('button', 'Confirmar filas del lote');
     confirm.type = 'button';
     confirm.disabled = true;
@@ -105,7 +111,7 @@ export function createChangePlans({document, Option, state, api, textNode, captu
     if (reviewable && canApprove) {
       confirm.addEventListener('click', () => batchAction(
         () => post(`${batchBase}/${batch.id}/confirm`, {revision: batch.revision, row_numbers: [...selected]}),
-        'Aprobación registrada. Actualiza el estado para consultar la ejecución.',
+        'Aprobación registrada. Consulta el Registro de cambios para ver la ejecución.',
       ));
       batchDetail.append(confirm);
     }
@@ -113,20 +119,37 @@ export function createChangePlans({document, Option, state, api, textNode, captu
       const retry = textNode('button', 'Retomar cambios pendientes');
       retry.type = 'button';
       retry.addEventListener('click', () => batchAction(() => post(`${batchBase}/${batch.id}/retry`),
-        'Lote preparado desde la primera fila pendiente. Revisa y confirma para continuar.'));
+        'Lote preparado desde la primera fila pendiente. Revísalo en Cambios de red.'));
       batchDetail.append(retry);
     }
+    applyHistoryMode();
     return title;
+  }
+
+  function applyHistoryMode() {
+    let visible = false;
+    for (const [node, plan] of planCards) {
+      node.hidden = historyMode === isPendingPlan(plan);
+      visible ||= !node.hidden;
+    }
+    $('changes-plans-empty').hidden = visible;
+    $('changes-plans-empty').textContent = historyMode
+      ? 'No hay cambios individuales de VLAN ni reinicios en el registro.'
+      : 'No hay propuestas de VLAN ni reinicios pendientes.';
+    const filtered = batches.filter(batch => historyMode !== isPendingPlan(batch));
+    batchHistory.replaceChildren(new Option('Selecciona un lote', ''), ...filtered.map(batch =>
+      new Option(`${batch.id} · ${batchStatus(batch)} · ${batch.row_count} fila(s)`, batch.id)));
+    batchHistory.value = filtered.some(batch => batch.id === selectedBatch) ? selectedBatch : '';
+    batchHistory.disabled = !filtered.length;
+    batchDetail.hidden = !batchShown || historyMode === isPendingPlan(batchShown);
   }
 
   async function loadBatchHistory(context) {
     if (!scope.value) return;
-    const batches = await request(`${batchBase}?scope_id=${Number(scope.value)}`);
+    const result = await request(`${batchBase}?scope_id=${Number(scope.value)}`);
     if (!current(context)) return;
-    batchHistory.replaceChildren(new Option('Selecciona un lote', ''), ...batches.map(batch =>
-      new Option(`${batch.id} · ${batchStatus(batch)} · ${batch.row_count} fila(s)`, batch.id)));
-    batchHistory.value = batches.some(batch => batch.id === selectedBatch) ? selectedBatch : '';
-    batchHistory.disabled = !batches.length;
+    batches = Array.isArray(result) ? result : [];
+    applyHistoryMode();
   }
 
   async function batchAction(run, message, {clearDraft = false} = {}) {
@@ -139,7 +162,8 @@ export function createChangePlans({document, Option, state, api, textNode, captu
       if (clearDraft) draftRows = [];
       const title = showBatch(batch);
       status.textContent = message;
-      title.focus();
+      if (batchDetail.hidden) historyLink.focus();
+      else title.focus();
       await loadBatchHistory(context);
     } catch (error) {
       if (current(context)) status.textContent = error.message;
@@ -173,12 +197,14 @@ export function createChangePlans({document, Option, state, api, textNode, captu
     if (batchHistory.value) {
       return batchAction(() => request(`${batchBase}/${batchHistory.value}`), 'Lote recuperado.');
     }
-    selectedBatch = null;
+    selectedBatch = null; batchShown = null;
     batchDetail.replaceChildren();
+    batchDetail.hidden = true;
   });
 
   function clearOptions() {
     loaded = false; draftRows = []; batchBusy = false; selectedBatch = null;
+    batchShown = null; batches = []; batchDetail.hidden = true;
     batchAdd.disabled = true; batchHistory.disabled = true;
     placeholder(batchHistory, 'Selecciona un lote'); batchDetail.replaceChildren(); reviewDraft();
     placeholder($('vlan-change-ssid'), 'Selecciona un SSID'); placeholder($('vlan-change-network'), 'Selecciona la red destino');
@@ -187,7 +213,8 @@ export function createChangePlans({document, Option, state, api, textNode, captu
   }
   function reset() {
     generation += 1; admin = false; panel.hidden = true; clearOptions();
-    placeholder(scope, 'Selecciona un ámbito'); list.replaceChildren(); status.textContent = '';
+    placeholder(scope, 'Selecciona un ámbito'); list.replaceChildren(); planCards.clear(); status.textContent = '';
+    $('changes-plans-empty').hidden = true;
     for (const id of ['vlan-change-purpose', 'restart-purpose', 'restart-device-id']) $(id).value = '';
     $('restart-device-id-field').hidden = true;
   }
@@ -210,19 +237,25 @@ export function createChangePlans({document, Option, state, api, textNode, captu
       button.addEventListener('click', async () => {
         if (!current(context) || button.disabled) return;
         for (const item of actions) item.disabled = true;
-        try { const result = await run(); if (current(context)) { feedback.textContent = result; await refresh(); } }
+        try {
+          const result = await run();
+          if (!current(context)) return;
+          status.textContent = result;
+          await refresh();
+          if (current(context) && !node.isConnected) historyLink.focus();
+        }
         catch (error) { if (current(context)) { feedback.textContent = error.message; for (const item of actions) item.disabled = false; } }
       });
       actions.push(button); return button;
     };
-    if (plan.status === 'preview') {
+    if (isPendingPlan(plan)) {
       node.append(textNode('p', `Vence: ${new Date(plan.expires_at).toLocaleString('es-CL')}. Sin tu confirmación no se ejecuta nada.`));
       node.append(action(vlan ? 'Confirmar cambio de VLAN' : 'Confirmar reinicio', async () => {
         await post(`${base}/${plan.id}/confirm`, {revision: plan.revision});
-        return 'Aprobación registrada. El ejecutor aplicará y verificará el cambio; actualiza para ver el resultado.';
+        return 'Aprobación registrada. Consulta el Registro de cambios para ver la ejecución.';
       }));
     }
-    if (['preview', 'confirmed'].includes(plan.status))
+    if (isPendingPlan(plan) || plan.status === 'confirmed')
       node.append(action('Cancelar', async () => { await post(`${base}/${plan.id}/cancel`); return 'Cancelado. No se modificó la red.'; }));
     for (const result of plan.execution_results || []) node.append(textNode('p', RESULT[result.status] || `Resultado: ${result.status}`));
     if (plan.needs_reconciliation) {
@@ -232,7 +265,7 @@ export function createChangePlans({document, Option, state, api, textNode, captu
         return `Conciliado: ${STATUS[result.status] || result.status}.`;
       }));
     }
-    node.append(feedback); return node;
+    node.append(feedback); planCards.set(node, plan); return node;
   }
 
   async function refresh() {
@@ -240,8 +273,9 @@ export function createChangePlans({document, Option, state, api, textNode, captu
     try {
       const [vlans, restarts] = await Promise.all([request('/ssid-vlan-change-plans'), request('/device-restart-plans')]);
       if (!current(context)) return;
+      planCards.clear();
       list.replaceChildren(...vlans.map(p => card('vlan', p)), ...restarts.map(p => card('restart', p)));
-      if (!vlans.length && !restarts.length) list.append(textNode('p', 'Todavía no has preparado cambios de VLAN ni reinicios.', 'empty-state'));
+      applyHistoryMode();
     } catch (error) { if (current(context)) status.textContent = error.message; }
   }
 
@@ -264,7 +298,11 @@ export function createChangePlans({document, Option, state, api, textNode, captu
     generation += 1; clearOptions();
     if (!scope.value) return;
     const context = capture(), id = Number(scope.value);
-    status.textContent = 'Consultando inventario autorizado…';
+    // The change log uses stored plans and can load even if live inventory is unavailable.
+    const batchLoad = loadBatchHistory(context).catch(error => {
+      if (current(context)) status.textContent = error.message;
+    });
+    status.textContent = historyMode ? '' : 'Consultando inventario autorizado…';
     try {
       const options = await request(`/wifi-scopes/${id}/options`); if (!current(context)) return;
       $('changes-source').textContent = options.simulated
@@ -277,16 +315,10 @@ export function createChangePlans({document, Option, state, api, textNode, captu
       $('vlan-change-ssid').replaceChildren(new Option('Selecciona un SSID', ''), ...ssids.map(s => new Option(s.ssid, s.id)));
       loaded = options.accepts_changes !== false;
       batchAdd.disabled = $('vlan-change-prepare').disabled = $('restart-prepare').disabled = !loaded;
-      status.textContent = loaded ? '' : 'Este ámbito ya no acepta cambios.';
-    } catch (error) { if (current(context)) status.textContent = error.message; }
+      if (!historyMode) status.textContent = loaded ? '' : 'Este ámbito ya no acepta cambios.';
+    } catch (error) { if (current(context) && !historyMode) status.textContent = error.message; }
     finally {
-      if (current(context)) {
-        await refresh();
-        if (current(context)) {
-          try { await loadBatchHistory(context); }
-          catch (error) { if (current(context)) status.textContent = error.message; }
-        }
-      }
+      if (current(context)) await Promise.all([refresh(), batchLoad]);
     }
   }
   scope.addEventListener('change', loadScope);
@@ -343,5 +375,12 @@ export function createChangePlans({document, Option, state, api, textNode, captu
     if (!panel.hidden) scope.append(new Option(newScope.name, newScope.id));
   }
 
-  return {reset, configureUser, refresh, renderVlanProposal, renderRestartProposal, addScope};
+  function setHistoryMode(visible) {
+    if (visible === historyMode) return;
+    historyMode = visible;
+    applyHistoryMode();
+    if (visible && !panel.hidden) void refresh();
+  }
+
+  return {reset, configureUser, refresh, renderVlanProposal, renderRestartProposal, addScope, setHistoryMode};
 }

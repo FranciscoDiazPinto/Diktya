@@ -54,6 +54,29 @@ def test_technician_plan_confirm_and_recovery_are_private_durable_and_do_not_exe
     assert db_session.scalar(select(func.count()).select_from(SsidPlan))==1
 
 
+def test_expired_ssid_approval_is_not_reported_as_waiting_for_executor(client, db_session, ssid_setup):
+    from app.changes.queue import expire_approvals
+
+    x = ssid_setup
+    prepared = client.post('/api/v1/changes/ssid-plans', headers=x.headers, json=x.proposal).json()
+    path = f"/api/v1/changes/ssid-plans/{prepared['id']}"
+    assert client.post(path + '/confirm', headers=x.headers,
+                       json={'revision': prepared['revision'], 'row_numbers': [1]}).status_code == 200
+    plan = db_session.get(SsidPlan, prepared['id'])
+    plan.expires_at = utc_now() - timedelta(seconds=1)
+    plan.delivery_status = 'pending'
+    plan.delivery_payload = b'synthetic-encrypted-credential'
+    db_session.commit()
+
+    result = client.get(path, headers=x.headers).json()
+    assert result['status'] == result['execution_status'] == result['delivery_status'] == 'expired'
+    assert expire_approvals(db_session, utc_now()) == 1
+    db_session.commit()
+    db_session.refresh(plan)
+    assert plan.status == plan.delivery_status == 'expired'
+    assert plan.delivery_payload is None
+
+
 def test_technician_cannot_configure_scopes_or_use_unassigned_scope(client,db_session,ssid_setup):
     x=ssid_setup
     assert client.post('/api/v1/changes/wifi-scopes',headers=x.headers,json=x.data).status_code==403
@@ -147,6 +170,25 @@ def test_official_inventory_paginates_and_never_returns_security_configuration()
     assert len(paths)==4 and 'securityConfiguration' not in json.dumps(result)
     assert result['networks'][0]['tag']==20
     assert [ssid['network_id'] for ssid in result['ssids']] == ['net1', 'default', None]
+
+
+def test_inventory_error_identifies_resource_without_exposing_response():
+    from app.core.errors import ServiceUnavailable
+
+    def respond(request):
+        if request.url.path.endswith('/info'):
+            return httpx.Response(200, json={'applicationVersion': '10.6.106'})
+        if request.url.path.endswith('/networks'):
+            return httpx.Response(403, text='sensitive-controller-response')
+        return httpx.Response(200, json={'data': [], 'totalCount': 0})
+
+    settings = Settings(_env_file=None, unifi_inventory_mode='api',
+                        unifi_api_base_url='https://controller.example.test/v1',
+                        unifi_api_key='test-only-key')
+    with pytest.raises(ServiceUnavailable, match='redes y VLAN · HTTP 403') as error:
+        asyncio.run(WifiInventory(settings, httpx.MockTransport(respond)).read('site1'))
+    assert 'sensitive-controller-response' not in str(error.value)
+    assert 'controller.example.test' not in str(error.value)
 
 
 def execution_service(db_session, x, writer):

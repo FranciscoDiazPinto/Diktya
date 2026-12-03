@@ -175,7 +175,7 @@ describe("React application with the real feature controllers", () => {
     expect(confirm).toBeDisabled();
     fireEvent.click(row);
     fireEvent.click(confirm);
-    await screen.findByText(/Aprobación registrada. Actualiza el estado/);
+    await screen.findByText(/Aprobación registrada. Consulta el Registro de cambios/);
     const [, request] = fetcher.mock.calls.find(([path]) => path.endsWith("/batch-1/confirm"));
     expect(JSON.parse(request.body)).toEqual({revision: "reviewed", row_numbers: [1]});
   });
@@ -540,8 +540,8 @@ it("creates a fair in Plans and exposes its published scope in CSV and Excel", a
   await screen.findByText(/Carga un plano, selecciona un AP/);
   expect(screen.getByText("Cargar planos y ubicar AP")).toHaveAttribute("aria-current", "step");
 
-  const access = screen.getByText("3. Habilitar Carga CSV y Excel").closest("details");
-  await act(async () => { access.open = true; });
+  expect(screen.getByLabelText("Nombre del plano")).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Revisar recursos para CSV y Excel" }));
   for (const name of ["AP Hall", /Expositores .* VLAN 20/, "lab", "Operadora"]) {
     fireEvent.click(await screen.findByRole("checkbox", { name }));
   }
@@ -556,9 +556,8 @@ it("creates a fair in Plans and exposes its published scope in CSV and Excel", a
     user_ids: [40],
   });
 
-  fireEvent.click(screen.getByRole("link", { name: "Carga CSV y Excel" }));
-  expect(within(screen.getByRole("combobox", { name: "Ámbito autorizado" }))
-    .getByRole("option", { name: fair.name })).toHaveValue("19");
+  fireEvent.click(screen.getByRole("link", { name: "Ir a Carga CSV y Excel" }));
+  expect(screen.getByRole("combobox", { name: "Ámbito autorizado" })).toHaveValue("19");
 });
 
 it("opens Resumen after login from the root for a monitoring user", async () => {
@@ -619,45 +618,82 @@ it("confirms a fair from chat before sending the create request and opens its pl
   await waitFor(() => expect(screen.getByLabelText("Feria", { exact: true })).toHaveValue("12"));
 });
 
-it("hides discarded SSID plans by default and shows them on request", async () => {
+it("moves decided plans out of manual changes and keeps them in the change log", async () => {
   history.replaceState(null, "", "#provisioning");
-  const base = "/api/v1/changes/ssid-plans";
+  const base = "/api/v1/changes";
   const plan = (id, status) => ({
     id, status, rows: [], expires_at: new Date(Date.now() + 60_000).toISOString(),
   });
-  const pending = plan("pending", "preview");
+  let pending = plan("pending", "preview");
   await login(mockFetch(admin, (path, options) => {
-    if (path === base) return response([pending, plan("old", "cancelled"), plan("stale", "expired")]);
-    if (path === base + "/pending/cancel" && options.method === "POST") return response({ ...pending, status: "cancelled" });
+    if (path === base + "/ssid-plans") return response([
+      pending, plan("old", "cancelled"), plan("stale", "expired"),
+      plan("approved", "confirmed"), plan("done", "completed"), plan("next", "preview"),
+    ]);
+    if (path === base + "/ssid-vlan-change-plans") return response([
+      { ...plan("vlan-queued", "confirmed"), ssid: "Invitados" },
+      { ...plan("vlan-preview", "preview"), ssid: "Staff" },
+    ]);
+    if (path === base + "/device-restart-plans") return response([
+      { ...plan("reboot", "completed"), device_name: "AP de laboratorio" },
+    ]);
+    if (path === base + "/ssid-plans/pending/cancel" && options.method === "POST") {
+      pending = { ...pending, status: "cancelled" };
+      return response(pending);
+    }
   }), admin);
-  const toggle = screen.getByRole("checkbox", { name: "Mostrar descartadas" });
-  expect(await screen.findByRole("article", { name: "Plan pending · preview" })).toBeVisible();
-  expect(screen.queryByRole("article", { name: "Plan old · cancelled" })).toBeNull();
-  expect(screen.queryByRole("article", { name: "Plan stale · expired" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Cancelar propuesta" }));
-  await waitFor(() => expect(screen.getByText("No hay propuestas para mostrar.")).toBeVisible());
-  expect(toggle).toHaveFocus();
-  fireEvent.click(toggle);
-  expect(screen.getByRole("article", { name: "Plan pending · cancelled" })).toBeVisible();
-  expect(screen.getByRole("article", { name: "Plan old · cancelled" })).toBeVisible();
-  expect(screen.getByRole("article", { name: "Plan stale · expired" })).toBeVisible();
+  const pendingCard = await screen.findByRole("article", { name: "Plan pending · preview" });
+  for (const historical of ["old · cancelled", "stale · expired", "approved · confirmed", "done · completed"]) {
+    expect(screen.queryByRole("article", { name: `Plan ${historical}` })).toBeNull();
+  }
+  expect(await screen.findByText(/Cambio de VLAN · «Staff»/)).toBeVisible();
+  expect(screen.queryByText(/Cambio de VLAN · «Invitados»/)).not.toBeVisible();
+  expect(screen.queryByText(/Reinicio · AP de laboratorio/)).not.toBeVisible();
+  fireEvent.click(within(pendingCard).getByRole("button", { name: "Cancelar propuesta" }));
+  await waitFor(() => expect(screen.queryByRole("article", { name: "Plan pending · preview" })).toBeNull());
+  const link = screen.getByRole("link", { name: "Abrir registro de cambios" });
+  expect(link).toHaveFocus();
+  await act(async () => {
+    history.replaceState(null, "", link.hash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  for (const historical of ["pending · cancelled", "old · cancelled", "stale · expired", "approved · confirmed", "done · completed"]) {
+    expect(await screen.findByRole("article", { name: `Plan ${historical}` })).toBeVisible();
+  }
+  expect(screen.queryByRole("article", { name: "Plan next · preview" })).toBeNull();
+  expect(screen.getByText(/Cambio de VLAN · «Invitados»/)).toBeVisible();
+  expect(screen.getByText(/Reinicio · AP de laboratorio/)).toBeVisible();
+  expect(screen.queryByText(/Cambio de VLAN · «Staff»/)).not.toBeVisible();
+  expect(document.querySelector("#ssid-form")).not.toBeVisible();
 });
 
-it("prepares an individual QR delivery and clears the password field", async () => {
+it("prepares and confirms an individual QR delivery without keeping the password in the form", async () => {
   history.replaceState(null, "", "#provisioning");
   const base = "/api/v1/changes";
   const endpoint = base + "/ssid-plans/delivery";
   const recipient = "recipient@example.com";
+  let saved;
   const fetcher = mockFetch(admin, (path) => {
     if (path === base + "/wifi-scopes") return response([{ id: 7, name: "Feria" }]);
     if (path === base + "/wifi-scopes/7/options") return response({
       accepts_changes: true, networks: [{ id: "net-20", tag: 20, parent_interface: "igc1" }],
       aps: [{ id: "ap-one", name: "AP de prueba" }], security_profiles: ["lab"],
     });
-    if (path === endpoint) return response({
-      id: "qr-test", status: "preview", delivery_status: "pending", delivery_recipient: recipient,
-      expires_at: new Date(Date.now() + 60_000).toISOString(), rows: [],
-    }, 201);
+    if (path === endpoint) {
+      saved = {
+        id: "qr-test", revision: "reviewed", status: "preview",
+        delivery_status: "pending", delivery_recipient: recipient,
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        rows: [{ row_number: 1, errors: [], proposal: { ssid: "Red prueba",
+          network_id: "net-20", ap_ids: ["ap-one"], security_profile: "lab" } }],
+      };
+      return response(saved, 201);
+    }
+    if (path === base + "/ssid-plans/qr-test/confirm") {
+      saved = { ...saved, status: "confirmed", selection: [1] };
+      return response(saved);
+    }
+    if (path === base + "/ssid-plans") return response(saved ? [saved] : []);
   });
   await login(fetcher, admin);
   const scope = document.querySelector("#ssid-scope");
@@ -676,4 +712,45 @@ it("prepares an individual QR delivery and clears the password field", async () 
   expect(document.querySelector("#ssid-delivery-passphrase")).toHaveValue("");
   expect(JSON.parse(fetcher.mock.calls.find(([path]) => path === endpoint)[1].body).delivery)
     .toEqual({ passphrase: "credential-for-test", recipient });
+  const plan = screen.getByRole("article", { name: "Plan qr-test · preview" });
+  fireEvent.click(within(plan).getByRole("checkbox"));
+  fireEvent.click(within(plan).getByRole("button", {name: "Confirmar las filas seleccionadas"}));
+  expect(await screen.findByText("1 fila(s) aprobadas. Consulta el Registro de cambios.")).toBeVisible();
+  expect(screen.queryByRole("article", { name: "Plan qr-test · confirmed" })).toBeNull();
+});
+
+it("keeps the closure visible while refreshing and blocks confirmation after a failed review", async () => {
+  history.replaceState(null, "", "#provisioning");
+  const base = "/api/v1/changes/wifi-scopes";
+  const snapshot = {
+    event_name: "Feria de prueba", accepts_changes: true, revision: "revision-1",
+    pending: [], blockers: [], review: [], linked_reservations: [],
+  };
+  let reviewCount = 0;
+  let finishReview;
+  const pending = new Promise(resolve => { finishReview = resolve; });
+  const fetcher = mockFetch(admin, path => {
+    if (path === base) return response([{id: 7, name: "Feria de prueba"}]);
+    if (path === base + "/7/options") return response({networks: [], security_profiles: [], aps: []});
+    if (path === base + "/7/closure-preview")
+      return ++reviewCount === 2 ? pending : response(snapshot);
+  });
+  await login(fetcher, admin);
+  const scope = document.querySelector("#ssid-scope");
+  await waitFor(() => expect(scope.options).toHaveLength(2));
+  fireEvent.change(scope, {target: {value: "7"}});
+  const review = screen.getByRole("button", {name: "Revisar cierre del ámbito"});
+  await waitFor(() => expect(review).toBeEnabled());
+  fireEvent.click(review);
+  const summary = await screen.findByRole("region", {name: "Resumen del cierre"});
+  expect(summary).toHaveFocus();
+  fireEvent.click(review);
+  expect(summary).toBeVisible();
+  expect(screen.getByRole("button", {name: "Confirmar cierre del ámbito"})).toBeDisabled();
+  await act(async () => finishReview(response({detail: "Consulta indisponible."}, 503)));
+  expect(summary).toBeVisible();
+  expect(screen.queryByRole("button", {name: "Confirmar cierre del ámbito"})).toBeNull();
+  expect(screen.getByText("Consulta indisponible. Vuelve a revisar el cierre.")).toHaveFocus();
+  fireEvent.click(review);
+  await waitFor(() => expect(screen.getByRole("button", {name: "Confirmar cierre del ámbito"})).toBeEnabled());
 });

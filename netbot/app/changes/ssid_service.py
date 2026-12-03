@@ -757,7 +757,7 @@ class SsidPlanService:
         """Representación segura del estado H10; no contiene secretos."""
         status = (
             "expired"
-            if plan.status == "preview" and as_utc(plan.expires_at) <= utc_now()
+            if plan.status in ("preview", "confirmed") and as_utc(plan.expires_at) <= utc_now()
             else plan.status
         )
         return {
@@ -1191,8 +1191,10 @@ class SsidPlanService:
         return plan
 
     def read(self, plan):
-        state='expired' if plan.status=='preview' and as_utc(plan.expires_at)<=utc_now() else plan.status
-        execution = 'awaiting_executor' if plan.status=='confirmed' else plan.status if plan.status in {'executing','completed','partial','uncertain','failed'} else 'not_confirmed'
+        state = 'expired' if plan.status in ('preview', 'confirmed') and as_utc(plan.expires_at) <= utc_now() else plan.status
+        execution = 'awaiting_executor' if state == 'confirmed' else (
+            state if state in {'executing', 'completed', 'partial', 'uncertain', 'failed', 'expired'} else 'not_confirmed'
+        )
         recipient = None
         if state in {'preview', 'confirmed'} and plan.delivery_payload:
             try:
@@ -1202,7 +1204,8 @@ class SsidPlanService:
         return SsidPlanRead(id=plan.id,scope_id=plan.scope_id,status=state,source=plan.source,simulated=plan.source=='mock',
             revision=plan.revision,rows=plan.rows,selection=plan.selection,expires_at=as_utc(plan.expires_at),
             execution_status=execution, execution_results=plan.execution_results,
-            delivery_status=plan.delivery_status, delivery_recipient=recipient)
+            delivery_status='expired' if state == 'expired' and plan.delivery_status == 'pending' else plan.delivery_status,
+            delivery_recipient=recipient)
 
     def get(self, actor, plan_id): return self.read(self.owned(actor,plan_id))
 

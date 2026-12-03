@@ -2,6 +2,12 @@
 
 Asistente para consultar y gestionar soporte de redes de eventos, con permisos por usuario y red.
 
+## Código fuente y despliegue
+
+El proyecto ejecutable está en [`netbot/`](netbot/). La [API y el ejecutor](netbot/app/), el [frontend React](netbot/frontend/src/), las [migraciones](netbot/migrations/) y las [pruebas de backend](netbot/tests/) se entregan juntos en este repositorio.
+
+La [guía de despliegue](maquinasVirtuales/README.md) incluye un arranque local con inventario simulado mediante Docker Compose y la configuración para instalar API, frontend y ejecutor con integraciones reales.
+
 ## Estado implementado
 
 - Autenticación y roles cliente, tecnico/operador, visor interno y admin.

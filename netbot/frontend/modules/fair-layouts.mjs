@@ -1,6 +1,6 @@
 const ENDPOINT = '/api/v1/changes/fair-layouts';
 
-export function createFairLayouts({ document, Option, state, api, onScopeCreated, onSelect, onRefresh }) {
+export function createFairLayouts({ document, Option, state, api, onScopeCreated, onOpenCsv, onSelect, onRefresh }) {
   const $ = id => document.querySelector('#' + id);
   const panel = $('fair-layout');
   // The coverage view is mounted with the inventory runtime.
@@ -12,8 +12,10 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
   const publish = $('fair-layout-publish');
   const status = $('fair-layout-status');
   const accessStatus = $('fair-layout-access-status');
+  const createStatus = $('fair-layout-create-status');
   const refresh = $('fair-layout-refresh');
   const openCsv = $('fair-layout-open-csv');
+  const reviewAccess = $('fair-layout-review-access');
   const steps = ['create', 'plan', 'access'].map(step => $('fair-layout-step-' + step));
   const groups = ['aps', 'networks', 'profiles', 'users'];
   let fairs = [], selectionVersion = 0, requestVersion = 0, listVersion = 0;
@@ -37,7 +39,8 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     listVersion += 1;
     fairs = [];
     select.disabled = refresh.disabled = false;
-    refresh.hidden = openCsv.hidden = true;
+    refresh.hidden = openCsv.hidden = reviewAccess.hidden = true;
+    reviewAccess.setAttribute('aria-expanded', 'false');
     showStep(0);
     select.replaceChildren(new Option('Planos generales', ''));
     site.replaceChildren();
@@ -48,7 +51,7 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     panel.hidden = true;
     access.hidden = publish.hidden = true;
     access.open = false;
-    status.textContent = accessStatus.textContent = '';
+    status.textContent = accessStatus.textContent = createStatus.textContent = '';
     for (const group of groups) $('fair-layout-' + group).replaceChildren();
   }
 
@@ -76,21 +79,29 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     refresh.hidden = !fair;
     openCsv.hidden = !fair?.scope_id;
     showStep(fair?.scope_id ? 2 : fair ? 1 : 0);
-    access.hidden = !fair || Boolean(fair.scope_id);
+    access.hidden = reviewAccess.hidden = !fair || Boolean(fair.scope_id);
     access.open = false;
     publish.hidden = true;
     accessStatus.textContent = '';
     for (const group of groups) $('fair-layout-' + group).replaceChildren();
     status.textContent = fair?.scope_id ? 'Feria habilitada en Carga CSV y Excel.'
-      : fair ? 'Carga un plano, selecciona un AP y marca su ubicación. Después abre Habilitar Carga CSV y Excel, debajo del plano.' : '';
+      : fair ? `${fair.name} · Carga un plano, selecciona un AP y marca su ubicación. Luego habilita la carga CSV y Excel.`
+      : 'Estás en Planos generales. Selecciona una feria o crea una para preparar sus planos.';
     return onSelect();
   }
 
   select.addEventListener('change', selectFair);
+  openCsv.addEventListener('click', event => {
+    const scopeId = selectedFair()?.scope_id;
+    if (!scopeId || !onOpenCsv) return;
+    event.preventDefault();
+    onOpenCsv(scopeId);
+  });
   $('fair-layout-new').addEventListener('toggle', async event => {
     if (!event.target.open) return;
     const session = state.session;
     site.replaceChildren(new Option('Consultando sitios…', ''));
+    createStatus.textContent = '';
     try {
       const sites = await api.authedRequest(ENDPOINT + '/sites');
       if (session !== state.session) return;
@@ -100,7 +111,7 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     } catch (error) {
       if (session === state.session) {
         site.replaceChildren(new Option('Sitios no disponibles', ''));
-        status.textContent = error.message;
+        createStatus.textContent = error.message;
       }
     }
   });
@@ -111,19 +122,27 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     const button = $('fair-layout-create-button');
     if (button.disabled) return;
     button.disabled = true;
+    const version = selectionVersion;
+    createStatus.textContent = 'Guardando feria…';
     try {
       const fair = await post('', { name: $('fair-layout-name').value.trim(), site_id: site.value });
       if (session !== state.session) return;
       listVersion += 1;
       fairs.unshift(fair);
       select.append(new Option(fair.name, fair.id));
-      select.value = String(fair.id);
+      createStatus.textContent = '';
       create.reset?.();
       $('fair-layout-new').open = false;
-      await selectFair();
-      if (session === state.session) $('plan-name').focus();
+      if (selectionVersion !== version) return;
+      select.value = String(fair.id);
+      const loading = selectFair();
+      $('plan-name').focus();
+      await loading;
     } catch (error) {
-      if (session === state.session) status.textContent = error.message;
+      if (session === state.session) {
+        createStatus.textContent = error.message;
+        createStatus.focus();
+      }
     } finally {
       if (session === state.session) button.disabled = false;
     }
@@ -200,7 +219,13 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
     }
   }
 
+  reviewAccess.addEventListener('click', () => {
+    if (access.hidden) return;
+    access.open = true;
+    $('fair-layout-access-summary').focus();
+  });
   access.addEventListener('toggle', () => {
+    reviewAccess.setAttribute('aria-expanded', String(access.open));
     if (!selectedFair() || access.hidden) return;
     showStep(access.open ? 2 : 1);
     if (access.open) void loadOptions();
@@ -230,7 +255,7 @@ export function createFairLayouts({ document, Option, state, api, onScopeCreated
       fairs.find(fair => fair.id === id).scope_id = scope.id;
       onScopeCreated?.(scope);
       if (current()) {
-        access.hidden = publish.hidden = true;
+        access.hidden = publish.hidden = reviewAccess.hidden = true;
         openCsv.hidden = false;
         openCsv.focus();
         status.textContent = 'Feria habilitada en Carga CSV y Excel.';
