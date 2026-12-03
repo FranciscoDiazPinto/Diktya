@@ -71,21 +71,6 @@ def browser_session(request: Request,
     return TokenResponse(access_token=access, refresh_token=refresh_token)
 
 
-@router.get("/google/config", response_model=GoogleLoginConfig)
-def google_config() -> GoogleLoginConfig:
-    return google_login.configuration()
-
-
-@router.post("/google/challenge", response_model=GoogleChallengeRead)
-def google_challenge(db: Session = Depends(get_db)) -> GoogleChallengeRead:
-    return google_login.challenge(db)
-
-
-@router.post("/google", response_model=TokenResponse)
-def google_sign_in(data: GoogleLoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    return google_login.login(data, db)
-
-
 @router.post("/refresh", response_model=TokenResponse)
 def refresh(data: RefreshRequest, db: Session = Depends(get_db)) -> TokenResponse:
     return service.refresh(data, db)
