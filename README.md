@@ -2,6 +2,12 @@
 
 Asistente para consultar y gestionar soporte de redes de eventos, con permisos por usuario y red.
 
+## Código fuente y despliegue
+
+El proyecto ejecutable está en [`src/`](src/). La [API y el ejecutor](src/app/), el [frontend React](src/frontend/src/), las [migraciones](src/migrations/) y las [pruebas de backend](src/tests/) se entregan juntos en este repositorio.
+
+La [guía de despliegue](maquinasVirtuales/README.md) incluye Docker Compose para evaluación local y para instalar la API, el frontend y el ejecutor con integraciones reales. Las pruebas del laboratorio original requirieron un equipo autorizado en la red privada de ZeroTier.
+
 ## Estado implementado
 
 - Autenticación y roles cliente, tecnico/operador, visor interno y admin.
@@ -14,17 +20,17 @@ Asistente para consultar y gestionar soporte de redes de eventos, con permisos p
 - Cambios controlados sobre UniFi: creación de SSID (individual o CSV), cambio de VLAN de un SSID y reinicio de equipos. Cada uno requiere propuesta, confirmación explícita y un worker separado que ejecuta, verifica y, si falla, restaura o abre un ticket. Deshabilitados por defecto.
 - Orquestador de agentes con trazas, estado visible y aislamiento de fallas; auditoría de solicitudes, confirmaciones y resultados.
 - Proveedor del asistente seleccionable (OpenRouter o Claude directo) con verificación de conexión.
-- Despliegue en contenedores con proxy TLS (`netbot/docker-compose.prod.yml`).
+- Despliegue en contenedores con proxy TLS (`src/docker-compose.prod.yml`).
 
-Todo lo anterior está probado con controladores simulados. **Falta validarlo contra equipos reales** antes de habilitar escrituras: versión del controlador, contrato de actualización de SSID, reinicio y lectura de monitoreo. Siguen pendientes: MFA, edición de SSID en lote, creación de VLAN/DHCP/reglas en OPNsense (fuera de alcance), plazos de retención y validación integral del DoD de HU005. Una interfaz activa no prueba disponibilidad de Wi-Fi e Internet.
+Las pruebas automatizadas usan controladores simulados. En el laboratorio se verificaron el alta de un SSID UniFi, el envío del QR por correo y la recuperación Wi-Fi para un destinatario autorizado. La validación física integral del monitoreo, los cambios de VLAN y los reinicios sigue pendiente. Siguen pendientes: MFA, edición de SSID en lote, creación de VLAN/DHCP/reglas en OPNsense (fuera de alcance), plazos de retención y validación integral del DoD de HU005. Una interfaz activa no prueba disponibilidad de Wi-Fi e Internet.
 
 ## Desarrollo y arquitectura
 
-Leer [AGENTS.md](AGENTS.md) y la [guía modular vigente](netbot/docs/arquitectura-modular.md) antes de modificar código. Las instrucciones para IA en [CLAUDE.md](CLAUDE.md) apuntan a la misma guía compartida.
+Leer [AGENTS.md](AGENTS.md) y la [guía modular vigente](src/docs/arquitectura-modular.md) antes de modificar código. Las instrucciones para IA en [CLAUDE.md](CLAUDE.md) apuntan a la misma guía compartida.
 
-El proyecto ejecutable está en `netbot/`. Es un monolito modular Python/FastAPI y SQLAlchemy, con PostgreSQL para despliegue y SQLite para desarrollo/pruebas. El frontend usa React y Vite, con compilación estática en `netbot/frontend/dist`. Login, navegación y métricas tienen componentes y hooks propios; los paneles funcionales conservan sus controladores ES aislados por montaje. El proveedor del asistente se usa únicamente desde el backend. En desarrollo, Docker Compose levanta PostgreSQL y la API y el frontend se arrancan por separado; `docker-compose.prod.yml` levanta el conjunto completo detrás de un proxy TLS.
+El proyecto ejecutable está en `src/`. Es un monolito modular Python/FastAPI y SQLAlchemy, con PostgreSQL para despliegue y SQLite para desarrollo/pruebas. El frontend usa React y Vite, con compilación estática en `src/frontend/dist`. Login, navegación y métricas tienen componentes y hooks propios; los paneles funcionales conservan sus controladores ES aislados por montaje. El proveedor del asistente se usa únicamente desde el backend. En desarrollo, Docker Compose levanta PostgreSQL y la API y el frontend se arrancan por separado; `docker-compose.prod.yml` levanta el conjunto completo detrás de un proxy TLS.
 
-Consultar [inicio local, migraciones y pruebas](netbot/README.md), [índice de documentación](netbot/docs/README.md) y [soporte al cliente](netbot/docs/soporte-cliente.md).
+Consultar [inicio local, migraciones y pruebas](src/README.md), [índice de documentación](src/docs/README.md) y [soporte al cliente](src/docs/soporte-cliente.md).
 
 El [documento de arquitectura original](Arquitectura/LEEME_PRIMERO_ARQUITECTURA.md) conserva el diseño objetivo y distingue sus partes pendientes del código actual.
 
@@ -56,4 +62,4 @@ El frontend tiene componentes React, hooks de sesión/navegación/monitoreo y co
 
 ## Avance de carga CSV
 
-Validación, vista previa privada, selección y reservas locales implementadas. El aprovisionamiento real de SSIDs/VLAN sigue pendiente. Ver [contrato y límites CSV](netbot/docs/carga-csv.md).
+La carga incluye validación, vista previa privada, selección y reservas locales. El alta verificada en el laboratorio fue individual. La ejecución masiva se documenta en el contrato CSV. Ver [contrato y límites CSV](src/docs/carga-csv.md).

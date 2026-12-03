@@ -28,7 +28,7 @@ jobs:
       NETBOT_TEST_POSTGRES_URL: postgresql+psycopg://netbot_test:ci-only-isolated-db@127.0.0.1:5432/netbot_test
     defaults:
       run:
-        working-directory: netbot
+        working-directory: src
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: netbot
+        working-directory: src
     env:
       POSTGRES_USER: ci_owner
       POSTGRES_PASSWORD: ci-only-owner
@@ -82,8 +82,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install pip-audit bandit
-      - run: pip-audit -r netbot/requirements.lock --no-deps --disable-pip
-      - run: bandit -q -r netbot/app --severity-level medium
+      - run: pip-audit -r src/requirements.lock --no-deps --disable-pip
+      - run: bandit -q -r src/app --severity-level medium
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

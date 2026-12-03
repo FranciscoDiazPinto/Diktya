@@ -13,7 +13,7 @@
 <text x="775.0" y="135" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" text-anchor="middle" fill="#17283b" stroke="white" stroke-width="3" paint-order="stroke" font-weight="bold">«device» Equipo servidor</text>
 <rect x="613" y="167" width="324" height="150" fill="white" stroke="#17283b" stroke-width="2"/>
 <text x="775.0" y="199" font-family="DejaVu Sans,Arial,sans-serif" font-size="22" text-anchor="middle" fill="#17283b" stroke="white" stroke-width="3" paint-order="stroke">«artifact»</text>
-<text x="775.0" y="228" font-family="DejaVu Sans,Arial,sans-serif" font-size="22" text-anchor="middle" fill="#17283b" stroke="white" stroke-width="3" paint-order="stroke">netbot/app</text>
+<text x="775.0" y="228" font-family="DejaVu Sans,Arial,sans-serif" font-size="22" text-anchor="middle" fill="#17283b" stroke="white" stroke-width="3" paint-order="stroke">src/app</text>
 <rect x="595" y="485" width="360" height="235" fill="#eaf0f5" stroke="#17283b" stroke-width="2"/>
 <path d="M595,485 l18,-16 h360 v235 l-18,16 M955,485 l18,-16" fill="none" stroke="#17283b" stroke-width="2"/>
 <text x="775.0" y="520" font-family="DejaVu Sans,Arial,sans-serif" font-size="23" text-anchor="middle" fill="#17283b" stroke="white" stroke-width="3" paint-order="stroke" font-weight="bold">«executionEnvironment»</text>
