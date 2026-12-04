@@ -15,7 +15,7 @@ Antes de trabajar en UniFi/OPNsense o cambios de red, consultar además [contrat
 
 Arquitectura de referencia y alcance futuro:
 
-@Arquitectura/LEEME_PRIMERO_ARQUITECTURA.md
+@src/docs/Arquitectura/LEEME_PRIMERO_ARQUITECTURA.md
 
 El código actual es un monolito modular FastAPI con frontend estático en módulos ES. React y WebSocket siguen pendientes; UniFi y los trabajos SSID tienen el alcance y límites indicados abajo; no inferir su implementación desde diagramas históricos. Las reglas compartidas están en AGENTS.md para evitar instrucciones diferentes entre herramientas.
 

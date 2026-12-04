@@ -8,6 +8,12 @@ El proyecto ejecutable está en [`src/`](src/). La [API y el ejecutor](src/app/)
 
 La [guía de despliegue](maquinasVirtuales/README.md) incluye Docker Compose para evaluación local y para instalar la API, el frontend y el ejecutor con integraciones reales. Las pruebas del laboratorio original requirieron un equipo autorizado en la red privada de ZeroTier.
 
+## Carpetas de entrega
+
+- [Fase 1](Fase%201/) reúne las evidencias grupales e individuales de definición del proyecto.
+- [Fase 2](Fase%202/) reúne las evidencias grupales e individuales de desarrollo. Los documentos de Netbot están en [Evidencias Proyecto (version Agil)](Fase%202/Evidencias%20Proyecto%20%28version%20Agil%29/). La carpeta de cascada se conserva como referencia de la estructura del ejemplo.
+- [Máquinas virtuales y Docker](maquinasVirtuales/) contiene los manifiestos y las instrucciones de instalación.
+
 ## Estado implementado
 
 - Autenticación y roles de cliente, técnico, operador, visor interno y administrador.
@@ -44,7 +50,7 @@ El proyecto ejecutable está en `src/`. La API es un monolito modular en Python 
 
 Consultar [inicio local, migraciones y pruebas](src/README.md), [índice de documentación](src/docs/README.md) y [soporte al cliente](src/docs/soporte-cliente.md).
 
-El [documento de arquitectura original](Arquitectura/LEEME_PRIMERO_ARQUITECTURA.md) conserva el diseño objetivo y distingue sus partes pendientes del código actual.
+El [documento de arquitectura original](src/docs/Arquitectura/LEEME_PRIMERO_ARQUITECTURA.md) conserva el diseño objetivo y distingue sus partes pendientes del código actual.
 
 ## Integrantes del equipo y roles
 

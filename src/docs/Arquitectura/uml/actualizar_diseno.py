@@ -1,6 +1,6 @@
 """Incorpora las fuentes corregidas al documento de diseño conservando su plantilla.
 
-Uso: python Arquitectura/uml/actualizar_diseno.py --png-dir /tmp/netbot-figuras
+Uso: python src/docs/Arquitectura/uml/actualizar_diseno.py --png-dir /tmp/netbot-figuras
 Requiere python-docx. Generar primero SVG con corregir_diseno.py y PNG con
 renderizar_diseno.cjs. No modifica DoD ni backlog. Revisión 04: no reaplica.
 Con --previo transforma una copia de revisión 04 en diseño previo al desarrollo
@@ -13,7 +13,7 @@ from docx.shared import Inches, Pt
 from docx.oxml import OxmlElement
 from docx.text.paragraph import Paragraph
 from PIL import Image
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[4]
 
 def put(par,text):
     if par.runs:
@@ -157,7 +157,7 @@ def main():
     parser.add_argument('--png-dir',type=Path,required=True)
     parser.add_argument('--previo',action='store_true',help='Convertir revisión 04 en diseño previo al desarrollo, revisión 05.')
     args=parser.parse_args()
-    path=args.docx or next((ROOT/'Fase 2/Evidencias Proyecto').glob('Documento_05*.docx'))
+    path=args.docx or next((ROOT/'Fase 2/Evidencias Proyecto (version Agil)').glob('Documento_05*.docx'))
     if args.previo:
         design_only(path,args.png_dir)
         return
@@ -205,7 +205,7 @@ def main():
       378:'El DoD de HU011 remite a S01, aunque trata reinicios. Se conserva S01 como referencia de origen y se añade S04 Reinicio con confirmación, timeout y tratamiento de falla; ACT011 la complementa. La secuencia HU011 del corte técnico conserva el rechazo actual, sin presentar reinicios implementados.',
       382:'Para cierre: PR y aprobación de otro integrante; versión, pruebas por criterio, migración/configuración y demostración de reglas de negocio. El DoD permite mocks en integración; no exige hardware real para todos los criterios. Las garantías temporales necesitan evidencia apropiada y una simulación no acredita operación física.',
       383:'Estado al 12/11: cinco HU en revisión funcional, trece parciales y HU011 pendiente; sin cierres integrales acreditados. Esta revisión corrige diseño y trazabilidad; no cierra historias ni acredita implementaciones objetivo.',
-      385:'Documento_04_Definition_of_Done.docx, revisión 01, 04/10/2026. Documento_02_Product_Backlog.docx, revisión 05, 12/11/2026. README y código dev e311e57 / main b917996. Fuentes corregidas: Arquitectura/uml/corregir_diseno.py, secuencias_corregidas.json y diseno_actualizado/*.svg. OMG UML 2.5.1: https://www.omg.org/spec/UML/2.5.1/.'
+      385:'Documento_04_Definition_of_Done.docx, revisión 01, 04/10/2026. Documento_02_Product_Backlog.docx, revisión 05, 12/11/2026. README y código dev e311e57 / main b917996. Fuentes corregidas: src/docs/Arquitectura/uml/corregir_diseno.py, secuencias_corregidas.json y diseno_actualizado/*.svg. OMG UML 2.5.1: https://www.omg.org/spec/UML/2.5.1/.'
     }
     for idx,t in updates.items():put(d.paragraphs[idx],t)
     # Replace image bytes and update drawing extents to preserve the new ratio.

@@ -3,7 +3,7 @@
 ## Antes de modificar código
 
 1. Leer `src/docs/arquitectura-modular.md`: describe el código actual y los contratos entre módulos.
-2. Consultar `Arquitectura/LEEME_PRIMERO_ARQUITECTURA.md` para contexto y diseño futuro. Su sección histórica no demuestra que una función esté implementada.
+2. Consultar `src/docs/Arquitectura/LEEME_PRIMERO_ARQUITECTURA.md` para contexto y diseño futuro. Su sección histórica no demuestra que una función esté implementada.
 3. Revisar `git status` y conservar cambios ajenos, documentos, `.DS_Store`, bases y secretos locales.
 4. Trabajar en una rama de la tarea. Mantener el alcance solicitado por el usuario; no publicar ni integrar ramas como consecuencia automática de una refactorización.
 

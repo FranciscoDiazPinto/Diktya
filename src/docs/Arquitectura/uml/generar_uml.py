@@ -1,6 +1,6 @@
 """Genera SVG UML editables sin servicios externos ni dependencias adicionales.
 
-Uso: python Arquitectura/uml/generar_uml.py
+Uso: python src/docs/Arquitectura/uml/generar_uml.py
 Notación: OMG UML 2.5.1 https://www.omg.org/spec/UML/2.5.1/
 Los mensajes describen responsabilidades; no son contratos nuevos de código.
 """

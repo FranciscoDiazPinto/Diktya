@@ -592,7 +592,7 @@ Verificación: 467 pruebas backend y 81 frontend aprobadas. Prueba local con pro
 
 Actualización 10-11-2026 en rama `docs/feedback-docente-hu-uml`, base `dev` `3a05bb9`. Se sincronizan backlog, planificación (incluida copia raíz), guía de avance e informe por las 19 HU. Se conserva el DoD sin modificaciones: 0 cierres integrales documentados, 5 en revisión funcional (23 puntos), 12 parciales (85), 2 pendientes (13). No son puntos aceptados. Revisión local: 467 pruebas backend y 81 frontend aprobadas; no se conectaron equipos ni SMTP.
 
-El diseño reemplaza las imágenes históricas por vistas UML y una secuencia por HU; fuentes SVG y generador en `Arquitectura/uml`. HU010/HU011 documentan el límite actual, sin inventar ejecución. Los textos del equipo en Observaciones al avance y Control de Acuerdos del acta 02/11 se preservan en anexo identificado; campos docentes quedan vacíos. Se conserva la fecha original del control, asistencia y firmas. La retroalimentación comunicada por el usuario no se transcribe como si el docente hubiera editado el acta.
+El diseño reemplaza las imágenes históricas por vistas UML y una secuencia por HU; fuentes SVG y generador en `src/docs/Arquitectura/uml`. HU010/HU011 documentan el límite actual, sin inventar ejecución. Los textos del equipo en Observaciones al avance y Control de Acuerdos del acta 02/11 se preservan en anexo identificado; campos docentes quedan vacíos. Se conserva la fecha original del control, asistencia y firmas. La retroalimentación comunicada por el usuario no se transcribe como si el docente hubiera editado el acta.
 
 Pendiente para cierre: evidencias de pares y aceptación, resolver la diferencia React frente a ES en HU005, validación de laboratorio y demás brechas individuales. Se conserva baseline de 18 semanas sin inventar fechas nuevas. El estado de conversación de invitados integrado en dev es avance transversal, sin sumar puntos al backlog.
 
@@ -618,7 +618,7 @@ Sobre los cuatro documentos renombrados por el usuario se conserva DoD, visión 
 
 Por indicación del usuario, Documento 05 revisión 05 deja de mezclar diseño y seguimiento de implementación. Se retiran commits, ramas, resultados de pruebas, estados de HU, rutas de código, migraciones y secuencias del código observado. Se conservan los 19 CU/ACT, los flujos propuestos S01–S04 y los E-R corregidos. Se proponen clases de identidad/autorización y vistas de componentes y despliegue independientes del repositorio. La matriz enlaza únicamente elementos del diseño y la aceptación se formula como validación futura. La fecha de revisión documental se conserva sin inventar una fecha anterior de elaboración.
 
-React queda en el diseño conforme al DoD de HU005; no se cambia la implementación ES ni se considera cerrada esa diferencia. El backlog, el DoD y la visión no se modifican. Los datos de avance permanecen en sus documentos de seguimiento y guías internas. Fuentes de las figuras de diseño: `Arquitectura/uml/diseno_previo/`; regeneración y transformación de revisión 04 mediante `--previo` en los scripts existentes. No se cambian código operativo, configuración ni secretos.
+React queda en el diseño conforme al DoD de HU005; no se cambia la implementación ES ni se considera cerrada esa diferencia. El backlog, el DoD y la visión no se modifican. Los datos de avance permanecen en sus documentos de seguimiento y guías internas. Fuentes de las figuras de diseño: `src/docs/Arquitectura/uml/diseno_previo/`; regeneración y transformación de revisión 04 mediante `--previo` en los scripts existentes. No se cambian código operativo, configuración ni secretos.
 
 ### Backlog y Gantt de Netbot2 del 12 de noviembre
 
@@ -797,7 +797,7 @@ Se ejecutó el recorrido de incidente a correo de resolución con el agente real
 
 ### Matriz de cierre del DoD al 25 de noviembre de 2026
 
-Corte de código `740f764` en `feat/cierre-feria`. Fuente académica: [Definition of Done, revisión 01](../../Fase%202/Evidencias%20Proyecto/Documento_04-_Definition_of_Done.docx). La evidencia indicada corresponde a código, pruebas locales o ensayos identificados arriba. Para las 19 HU falta acreditar el criterio común de PR aprobado por otro integrante sobre esta entrega y cotejar los diagramas y modelos exigidos con la versión final. Los estados académicos y puntos aceptados requieren un corte del equipo.
+Corte de código `740f764` en `feat/cierre-feria`. Fuente académica: [Definition of Done, revisión 01](../../Fase%202/Evidencias%20Proyecto%20%28version%20Agil%29/Documento_04-_Definition_of_Done.docx). La evidencia indicada corresponde a código, pruebas locales o ensayos identificados arriba. Para las 19 HU falta acreditar el criterio común de PR aprobado por otro integrante sobre esta entrega y cotejar los diagramas y modelos exigidos con la versión final. Los estados académicos y puntos aceptados requieren un corte del equipo.
 
 | HU | Evidencia local | Validación o brecha pendiente |
 |---|---|---|

@@ -21,7 +21,7 @@
 
 ## Referencias históricas y objetivos
 
-[Arquitectura original](../../Arquitectura/LEEME_PRIMERO_ARQUITECTURA.md) conserva el diseño objetivo y sus diagramas transcritos. Los documentos de superpowers/specs y superpowers/plans son antecedentes de entregas anteriores; pueden mencionar contratos o instrucciones que ya cambiaron. Usar las guías vigentes y el código para decidir una modificación actual.
+[Arquitectura original](Arquitectura/LEEME_PRIMERO_ARQUITECTURA.md) conserva el diseño objetivo y sus diagramas transcritos. Los documentos de superpowers/specs y superpowers/plans son antecedentes de entregas anteriores; pueden mencionar contratos o instrucciones que ya cambiaron. Usar las guías vigentes y el código para decidir una modificación actual.
 
 Actualizar la guía y el contrato correspondiente cuando cambien módulos, permisos, rutas, migraciones o arranque. No documentar como validada contra equipos reales ninguna función que solo se probó con simulaciones.
 
