@@ -84,6 +84,6 @@ jobs:
       - run: pip install pip-audit bandit
       - run: pip-audit -r src/requirements.lock --no-deps --disable-pip
       - run: bandit -q -r src/app --severity-level medium
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
