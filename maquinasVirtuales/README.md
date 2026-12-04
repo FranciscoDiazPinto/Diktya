@@ -28,13 +28,33 @@ Abre `http://127.0.0.1:8080`, pulsa **Iniciar sesión · Equipo** y usa `evaluad
 - **Resumen → Monitoreo → SSID y VLAN** muestra el inventario simulado.
 - **Planos → Nueva feria** permite elegir el sitio simulado, agregar una imagen PNG o JPEG y ubicar AP. Luego habilita la carga con un AP ubicado, la VLAN simulada y el perfil `evaluacion`.
 - **Registro de cambios** muestra las aprobaciones simuladas. Las escrituras en UniFi están deshabilitadas.
-- El arranque de evaluación usa la cuenta local indicada arriba. Google, el proveedor de chat en texto libre y la recuperación por correo requieren configuración adicional. La instancia preparada para el video tenía datos ficticios y servicios configurados por separado.
+- El arranque de evaluación usa la cuenta local indicada arriba. Google y la recuperación por correo requieren configuración adicional. La instancia preparada para el video tenía datos ficticios y servicios configurados por separado.
 
 La evaluación usa un volumen SQLite propio y publica solo el frontend en loopback. Para apagar los contenedores y conservar el estado:
 
 ```sh
 docker compose --env-file .env.evaluation -p netbot-evaluation -f maquinasVirtuales/compose.evaluacion.yml down
 ```
+
+## Probar el chat con OpenRouter
+
+Después de generar `.env.evaluation`, abre ese archivo local en la raíz del repositorio y agrega estas variables:
+
+```dotenv
+NETBOT_EVAL_OPENROUTER_KEY=tu_clave_de_openrouter
+NETBOT_EVAL_OPENROUTER_MODEL=tu_modelo_de_openrouter
+```
+
+Usa una clave propia de OpenRouter y el identificador de un modelo que admita llamadas a herramientas. Conserva el archivo fuera de Git. Compose pasa la clave únicamente a la API.
+
+Desde la raíz, aplica la configuración del chat:
+
+```sh
+docker compose --env-file .env.evaluation -p netbot-evaluation \
+  -f maquinasVirtuales/compose.evaluacion.yml up -d --build
+```
+
+Con una cuenta de administrador, abre **Sistema** y revisa el estado del proveedor. Desde **Chat** puedes hacer una consulta de diagnóstico o pedir una propuesta para una feria de prueba. Netbot usa el inventario simulado y las escrituras en UniFi siguen deshabilitadas. Para probar inventario, planos y aprobación manual puedes dejar ambas variables vacías.
 
 ## Instalación con integraciones reales
 

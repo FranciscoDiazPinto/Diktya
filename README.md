@@ -14,6 +14,8 @@ La [guía de despliegue](maquinasVirtuales/README.md) incluye Docker Compose par
 - [Fase 2](Fase%202/) reúne las evidencias grupales e individuales de desarrollo. Los documentos de Netbot están en [Evidencias Proyecto (version Agil)](Fase%202/Evidencias%20Proyecto%20%28version%20Agil%29/). La carpeta de cascada se conserva como referencia de la estructura del ejemplo.
 - [Máquinas virtuales y Docker](maquinasVirtuales/) contiene los manifiestos y las instrucciones de instalación.
 
+Los documentos vigentes de planificación son el [Product Backlog, revisión 07](Fase%202/Evidencias%20Proyecto%20%28version%20Agil%29/Documento_02_Product_Backlog_Rev_07.docx) y el [Sprint Backlog](Fase%202/Evidencias%20Proyecto%20%28version%20Agil%29/Documento_03_Sprint_Backlog.docx).
+
 ## Estado implementado
 
 - Autenticación y roles de cliente, técnico, operador, visor interno y administrador.

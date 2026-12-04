@@ -2,7 +2,7 @@
 x-demo-backend: &demo-backend
   build: .
   image: netbot-evaluation-backend:local
-  environment:
+  environment: &demo-environment
     ENVIRONMENT: development
     DATABASE_URL: sqlite:////var/lib/netbot/evaluation.db
     SECURITY_RATE_LIMIT_PATH: /var/lib/netbot/rate-limits.db
@@ -31,6 +31,11 @@ services:
 
   api:
     <<: *demo-backend
+    environment:
+      <<: *demo-environment
+      LLM_PROVIDER: openrouter
+      OPENROUTER_API_KEY: ${NETBOT_EVAL_OPENROUTER_KEY:-}
+      OPENROUTER_MODEL: ${NETBOT_EVAL_OPENROUTER_MODEL:-}
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
     depends_on:
       migrate:
