@@ -27,7 +27,8 @@ Abre `http://127.0.0.1:8080`, pulsa **Iniciar sesión · Equipo** y usa `evaluad
 
 - **Resumen → Monitoreo → SSID y VLAN** muestra el inventario simulado.
 - **Planos → Nueva feria** permite elegir el sitio simulado, agregar una imagen PNG o JPEG y ubicar AP. Luego habilita la carga con un AP ubicado, la VLAN simulada y el perfil `evaluacion`.
-- Los planes simulados sirven para revisar la propuesta y la aprobación. La demostración local tiene las escrituras y el envío de correo deshabilitados. El asistente conversacional en texto libre requiere un proveedor LLM configurado en otro entorno.
+- **Registro de cambios** muestra las aprobaciones simuladas. Las escrituras en UniFi están deshabilitadas.
+- El arranque de evaluación usa la cuenta local indicada arriba. Google, el proveedor de chat en texto libre y la recuperación por correo requieren configuración adicional. La instancia preparada para el video tenía datos ficticios y servicios configurados por separado.
 
 La evaluación usa un volumen SQLite propio y publica solo el frontend en loopback. Para apagar los contenedores y conservar el estado:
 

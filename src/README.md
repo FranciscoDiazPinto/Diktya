@@ -1,6 +1,6 @@
 # Netbot
 
-Netbot combina una API con FastAPI, PostgreSQL y Alembic con un dashboard web estático. Incluye autenticación, monitoreo de red y un asistente conversacional conectado a OpenRouter.
+Netbot combina una API con FastAPI, PostgreSQL y Alembic con un dashboard web estático. Incluye autenticación, monitoreo de red y un asistente conversacional configurable con OpenRouter o Anthropic.
 
 ## Requisitos
 
@@ -113,11 +113,11 @@ usuario debe confirmarla explícitamente en el panel. Para propuestas, el texto
 de chat, su historial y la información VLAN relevante se envían al proveedor
 configurado en OpenRouter.
 
-### Carga CSV
+### Carga CSV y Excel
 
-Admin puede validar la [plantilla y contrato CSV](docs/carga-csv.md), revisar filas y confirmar reservas locales. No crea SSIDs ni modifica infraestructura. Las cargas persisten por propietario y las vistas previas vencen. Producción requiere migración 005.
+El flujo de reservas CSV permite al administrador revisar filas y confirmar reservas de VLAN en la base local. Los planes de aprovisionamiento de SSID usan sus propias propuestas y confirmaciones. La [guía de carga](docs/carga-csv.md) describe los formatos, los permisos y los límites de cada flujo.
 
-Los planes de aprovisionamiento permiten importar un Excel de feria, crear SSID con AP seleccionados y cambiar VLAN existentes de forma individual o en lote. La confirmación adquiere la exclusión durable de las VLAN y un worker separado ejecuta el plan aprobado. Con la API y los workers detenidos, ejecutar `alembic upgrade head` hasta `027_vlan_batch_reservation`. Validar las operaciones en laboratorio antes de habilitar escrituras. [Configuración, confirmación y límites](docs/carga-csv.md#ejecución-verificación-y-recuperación)
+Los planes de aprovisionamiento permiten importar un Excel de feria, crear SSID con AP seleccionados y cambiar VLAN existentes de forma individual o en lote. La confirmación adquiere la exclusión durable de las VLAN y un worker separado ejecuta el plan aprobado. Con la API y los ejecutores detenidos, aplica `alembic upgrade head` antes de actualizar el despliegue. La entrega por correo del QR requiere la migración `030_ssid_qr_delivery`. [Configuración, confirmación y límites](docs/carga-csv.md#ejecución-verificación-y-recuperación)
 
 ## Seguridad de despliegue y remediación de auditoría
 
@@ -126,7 +126,7 @@ Los planes de aprovisionamiento permiten importar un Excel de feria, crear SSID 
 - PostgreSQL: Compose exige contraseñas configuradas y publica solo en loopback. El inicializador crea `netbot_app` sin privilegios administrativos ni propiedad del esquema. `DATABASE_URL` de la API debe usar ese rol. Ejecutar `alembic upgrade head` con una URL del propietario; después arrancar la API con su URL limitada. Codificar contraseñas correctamente en las URLs. El propietario sigue disponible exclusivamente para mantenimiento local.
 - **Volúmenes existentes:** el script de inicialización solo corre en volúmenes vacíos. No borrar volúmenes. Rotar contraseñas existentes, aplicar el alta/permisos de `deploy/postgres/10-app-role.sh` mediante el propietario y cambiar la URL del servicio. Verificar que el rol de ejecución no sea superusuario, no posea tablas ni tenga CREATE sobre el esquema. No se corrigen privilegios de servidores externos mediante un push.
 - SQLite activa claves foráneas en cada conexión, incluidos motores de pruebas/migración. Antes de actualizar una base existente ejecutar `PRAGMA foreign_key_check` y corregir referencias huérfanas; no ignorarlas. Las migraciones históricas se conservan. Solo la conexión de mantenimiento Alembic suspende FK durante batch: comprueba referencias antes/después y ejecuta DDL en una transacción explícita para conservar filas hijas. Ver [requisitos batch de Alembic](https://alembic.sqlalchemy.org/en/latest/batch.html#dealing-with-referencing-foreign-keys). Detener la API y respaldar antes de migrar; las conexiones de ejecución mantienen FK activas.
-- Los tokens del navegador viven solo en memoria: no se guardan en localStorage, sessionStorage ni cookies. Se eliminan valores persistidos de versiones anteriores. Recargar exige login; una XSS activa seguiría siendo peligrosa, por lo que se conserva el escape de contenido externo.
+- El frontend conserva los tokens de sesión en memoria. El acceso del navegador usa una cookie `HttpOnly` y `SameSite=Strict` para restablecer una sesión vigente al recargar. La cookie usa `Secure` en producción. En desarrollo, el acceso local por HTTP usa una cookie separada. Si la sesión venció, el portal pide iniciar sesión de nuevo.
 - Un técnico sin permiso global de monitoreo no puede asociar IDs de dispositivos globales a tickets manuales. Continúa pudiendo crear los tickets permitidos sin esa asociación.
 - Invitados: QR abierto explícito o recuperación de expositor mediante enlace de correo de un uso y cinco minutos. Administración, Marketing y Servicios están excluidas. Requiere finalidad `expositor`, SMTP y GUEST_EMAIL_RECOVERY_ENABLED/PUBLIC_URL; apagado por defecto. SMS/Telegram pendientes. Ver [autoatención](docs/atencion-invitados.md).
 - `core/request_security.py` aplica ventanas de un minuto antes de autenticar o llamar al proveedor, con un grupo por frontera (`EXACT_POLICIES`): un invitado no consume el cupo del chat autenticado ni el login el de la renovación. Devuelve 429 y Retry-After, limita a 64 KiB esas rutas y a `MAX_JSON_BODY_BYTES` el resto, antes de leer el cuerpo. `GUEST_LLM_DAILY_BUDGET` y `CHAT_LLM_DAILY_BUDGET` acotan las llamadas diarias al LLM; al agotarse, el asistente responde 429 y el QR sigue disponible. Los contadores son transaccionales y compartidos entre procesos del mismo equipo en `SECURITY_RATE_LIMIT_PATH` (por defecto `netbot-rate-limits.db`, permiso 0600). Comparten el mismo archivo absoluto y clave; no borrar o cambiar el archivo durante operación. Fallos del almacén rechazan con 503. Una IP no agota por sí sola el cupo global; detrás de NAT varios usuarios comparten cuota. Las sesiones invitadas aún requieren un worker por su almacenamiento en memoria.
@@ -146,7 +146,9 @@ Auditoría administrativa: consulta unificada y CSV de metadatos existentes en `
 
 Para usar SMTP solo en recuperación Wi-Fi, configurar `NOTIFICATION_EMAIL_ENABLED=false`: las notificaciones de tickets permanecen dentro de la aplicación.
 
-## Estado de implementación al 12 de noviembre de 2026
+## Corte histórico del 12 de noviembre de 2026
+
+Para el estado de entrega vigente, consulta el [README principal](../README.md). Este corte conserva el avance registrado en esa fecha.
 
 El objetivo se mantiene: autenticar usuarios, consultar UniFi/OPNsense, asistir mediante chat y gestionar incidentes. El código integrado tiene 495 pruebas backend y 81 frontend aprobadas en la revisión local. Las pruebas simuladas no acreditan operación física ni aceptación del proyecto.
 

@@ -1,6 +1,6 @@
 # NetBot
 
-Asistente para consultar y gestionar soporte de redes de eventos, con permisos por usuario y red.
+Netbot permite a equipos técnicos monitorear redes de eventos, atender incidentes y preparar cambios desde el chat. Los invitados pueden consultar redes abiertas publicadas y los expositores autorizados pueden recuperar su acceso Wi-Fi por correo.
 
 ## Código fuente y despliegue
 
@@ -10,25 +10,37 @@ La [guía de despliegue](maquinasVirtuales/README.md) incluye Docker Compose par
 
 ## Estado implementado
 
-- Autenticación y roles cliente, tecnico/operador, visor interno y admin.
-- Acceso Google Workspace opcional para personal previamente autorizado, con dominio verificado y roles locales. Desactivado hasta configurar el cliente OAuth y aplicar la migración 022.
+- Autenticación y roles de cliente, técnico, operador, visor interno y administrador.
+- Acceso opcional con Google Workspace para personal autorizado. Requiere un cliente OAuth con el origen del portal registrado, un dominio permitido y una cuenta local con rol interno.
 - Conversaciones privadas persistentes; admin no obtiene acceso a chats ajenos.
-- Monitoreo de solo lectura mediante OPNsense y UniFi Network o datos mock: inventario persistido, disponibilidad, alertas, planos de cobertura y dashboard. Falta validarlo contra equipos reales.
-- Entrega protegida de acceso Wi-Fi fuera del modelo y del historial.
-- Tickets internos persistentes, automáticos desde incidentes, con criticidad, notificaciones y escalamiento. El correo requiere SMTP y no se probó contra un servidor real.
+- Monitoreo de solo lectura con OPNsense y UniFi Network, con inventario, alertas, disponibilidad y planos de cobertura. El modo de evaluación usa datos simulados.
+- Entrega protegida de acceso Wi-Fi. Un alta individual puede enviar un QR por correo después de que el ejecutor verifica el SSID. La recuperación de expositores exige confirmar un enlace enviado a un correo autorizado.
+- Tickets internos con criticidad, notificaciones y escalamiento desde incidentes. El correo de tickets requiere un servidor SMTP. Las pruebas de correo del laboratorio cubrieron el acceso Wi-Fi.
 - Reservas VLAN locales con confirmación, vencimiento y paso a asignada al verificarse el cambio.
-- Cambios controlados sobre UniFi: creación de SSID (individual o CSV), cambio de VLAN de un SSID y reinicio de equipos. Cada uno requiere propuesta, confirmación explícita y un worker separado que ejecuta, verifica y, si falla, restaura o abre un ticket. Deshabilitados por defecto.
-- Orquestador de agentes con trazas, estado visible y aislamiento de fallas; auditoría de solicitudes, confirmaciones y resultados.
+- Cambios controlados en UniFi para crear SSID, reasignar un SSID a una VLAN existente y reiniciar equipos autorizados. Las escrituras están deshabilitadas por defecto.
+- Orquestación de agentes con estado visible y auditoría de solicitudes, confirmaciones y resultados.
 - Proveedor del asistente seleccionable (OpenRouter o Claude directo) con verificación de conexión.
 - Despliegue en contenedores con proxy TLS (`src/docker-compose.prod.yml`).
 
-Las pruebas automatizadas usan controladores simulados. En el laboratorio se verificaron el alta de un SSID UniFi, el envío del QR por correo y la recuperación Wi-Fi para un destinatario autorizado. La validación física integral del monitoreo, los cambios de VLAN y los reinicios sigue pendiente. Siguen pendientes: MFA, edición de SSID en lote, creación de VLAN/DHCP/reglas en OPNsense (fuera de alcance), plazos de retención y validación integral del DoD de HU005. Una interfaz activa no prueba disponibilidad de Wi-Fi e Internet.
+## De la solicitud por chat al cambio verificado
+
+1. En **Chat**, un técnico o administrador pide una propuesta. Para crear un SSID, el chat valida el ámbito, la VLAN existente, los AP autorizados y el perfil de seguridad.
+2. Abre **Preparar revisión en el panel**, revisa la propuesta y confirma las filas que quieras aprobar.
+3. Consulta **Registro de cambios**. Un ejecutor independiente toma las aprobaciones vigentes, revalida permisos e inventario y verifica el resultado en UniFi. Sin ejecutor activo, el plan queda pendiente hasta su vencimiento.
+
+Para incluir un QR por correo en un alta individual, ingresa la contraseña y el destinatario en el formulario de creación antes de confirmar. El envío espera a la verificación del SSID.
+
+## Qué puede reproducir la comisión
+
+El despliegue Docker de evaluación arranca con datos simulados y permite recorrer el inventario, crear una feria, cargar planos, ubicar AP y aprobar un plan. El chat generativo, Google y el correo requieren configuración adicional. La instancia usada para grabar se preparó por separado con datos ficticios.
+
+En el laboratorio autorizado por ZeroTier se comprobaron lecturas de inventario de UniFi y OPNsense, un alta individual de SSID, el envío del QR y la recuperación para un destinatario autorizado. Sigue pendiente validar de extremo a extremo el alta iniciada desde el chat contra equipos reales, los cambios de VLAN y los reinicios. La verificación del controlador acredita la configuración. Una prueba de conexión requiere un dispositivo cliente.
 
 ## Desarrollo y arquitectura
 
 Leer [AGENTS.md](AGENTS.md) y la [guía modular vigente](src/docs/arquitectura-modular.md) antes de modificar código. Las instrucciones para IA en [CLAUDE.md](CLAUDE.md) apuntan a la misma guía compartida.
 
-El proyecto ejecutable está en `src/`. Es un monolito modular Python/FastAPI y SQLAlchemy, con PostgreSQL para despliegue y SQLite para desarrollo/pruebas. El frontend usa React y Vite, con compilación estática en `src/frontend/dist`. Login, navegación y métricas tienen componentes y hooks propios; los paneles funcionales conservan sus controladores ES aislados por montaje. El proveedor del asistente se usa únicamente desde el backend. En desarrollo, Docker Compose levanta PostgreSQL y la API y el frontend se arrancan por separado; `docker-compose.prod.yml` levanta el conjunto completo detrás de un proxy TLS.
+El proyecto ejecutable está en `src/`. La API es un monolito modular en Python con FastAPI y SQLAlchemy. Usa PostgreSQL en producción y SQLite en la evaluación. El frontend usa React y Vite, con compilación estática en `src/frontend/dist`. Login, navegación y métricas tienen componentes y hooks propios; los paneles funcionales conservan sus controladores ES aislados por montaje. El proveedor del asistente se usa únicamente desde el backend. En desarrollo, Docker Compose levanta PostgreSQL y la API y el frontend se arrancan por separado; `docker-compose.prod.yml` levanta el conjunto completo detrás de un proxy TLS.
 
 Consultar [inicio local, migraciones y pruebas](src/README.md), [índice de documentación](src/docs/README.md) y [soporte al cliente](src/docs/soporte-cliente.md).
 
@@ -60,6 +72,6 @@ Cada módulo posee sus datos y servicios. Los routers adaptan HTTP; los casos de
 
 El frontend tiene componentes React, hooks de sesión/navegación/monitoreo y controladores por funcionalidad. Los cambios deben mantener sus límites y pasar las pruebas de arquitectura e aislamiento.
 
-## Avance de carga CSV
+## Carga de CSV y Excel
 
-La carga incluye validación, vista previa privada, selección y reservas locales. El alta verificada en el laboratorio fue individual. La ejecución masiva se documenta en el contrato CSV. Ver [contrato y límites CSV](src/docs/carga-csv.md).
+Netbot admite CSV de aprovisionamiento y Excel de feria. La carga prepara una vista previa con las filas válidas, las VLAN candidatas y los AP elegidos. La aprobación y el ejecutor siguen el mismo recorrido de los planes individuales. Consulta los [formatos, reservas y límites de carga](src/docs/carga-csv.md).
