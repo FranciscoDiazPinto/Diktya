@@ -1,8 +1,8 @@
 # Documentación de Netbot
 
-## Lectura inicial para desarrollo e IA
+## Lectura inicial para desarrollo
 
-1. [Guía compartida del repositorio](../../AGENTS.md).
+1. [Descripción general del proyecto](../../README.md).
 2. [Arquitectura modular vigente](arquitectura-modular.md): módulos, dependencias, contratos, transacciones y extensión.
 3. [Inicio local y comandos](../README.md).
 

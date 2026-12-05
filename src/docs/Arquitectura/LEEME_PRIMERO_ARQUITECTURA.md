@@ -2,7 +2,7 @@
 
 ## Guía vigente para modificar el proyecto
 
-Antes de implementar, leer [AGENTS.md](../../../AGENTS.md) y la [arquitectura modular vigente](../arquitectura-modular.md). Esa guía describe contratos, dependencias, transacciones, arranque y pruebas del código actual.
+Antes de implementar, leer la [arquitectura modular vigente](../arquitectura-modular.md). Esa guía describe contratos, dependencias, transacciones, arranque y pruebas del código actual.
 
 El sistema implementado es un monolito modular FastAPI con PostgreSQL/SQLite y frontend React/Vite con controladores ES aislados. Los módulos auth, networks, tickets, chat, monitoring y changes tienen servicios propios; el chat usa APIs internas y no consulta tablas ajenas. FastAPI queda en adaptadores HTTP y los errores de aplicación se traducen en una frontera común.
 
